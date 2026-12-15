@@ -1,0 +1,11 @@
+.DS_Store
+
+# Xcode-generated build and per-user state
+/DerivedData/
+/build/
+xcuserdata/
+*.xcuserstate
+
+# SwiftPM local state
+.build/
+.swiftpm/

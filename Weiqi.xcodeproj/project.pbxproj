@@ -1,0 +1,208 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AFE100000000000000000001 /* WeiqiCore in Frameworks */ = {isa = PBXBuildFile; productRef = AFE10000000000000000000E /* WeiqiCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		AFE100000000000000000003 /* Weiqi.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Weiqi.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AFE100000000000000000013 /* Weiqi.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Weiqi.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		AFE100000000000000000014 /* Git placeholders excluded from Weiqi */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Features/Match/.gitkeep,
+				Platform/macOS/.gitkeep,
+			);
+			target = AFE100000000000000000007 /* Weiqi */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		AFE100000000000000000002 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				AFE100000000000000000014 /* Git placeholders excluded from Weiqi */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		AFE100000000000000000004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AFE100000000000000000001 /* WeiqiCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AFE100000000000000000005 = {
+			isa = PBXGroup;
+			children = (
+				AFE100000000000000000002 /* App */,
+				AFE100000000000000000013 /* Weiqi.xcconfig */,
+				AFE100000000000000000006 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AFE100000000000000000006 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AFE100000000000000000003 /* Weiqi.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		AFE100000000000000000007 /* Weiqi */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AFE10000000000000000000B /* Target configurations */;
+			buildPhases = (
+				AFE100000000000000000008 /* Sources */,
+				AFE100000000000000000004 /* Frameworks */,
+				AFE100000000000000000009 /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			fileSystemSynchronizedGroups = (
+				AFE100000000000000000002 /* App */,
+			);
+			name = Weiqi;
+			packageProductDependencies = (
+				AFE10000000000000000000E /* WeiqiCore */,
+			);
+			productName = Weiqi;
+			productReference = AFE100000000000000000003 /* Weiqi.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		AFE10000000000000000000A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastUpgradeCheck = 2700;
+			};
+			buildConfigurationList = AFE10000000000000000000C /* Project configurations */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = AFE100000000000000000005;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				AFE10000000000000000000D /* Local WeiqiCore */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AFE100000000000000000006 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				AFE100000000000000000007 /* Weiqi */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AFE100000000000000000009 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AFE100000000000000000008 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		AFE10000000000000000000F /* Project Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		AFE100000000000000000010 /* Project Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				SWIFT_COMPILATION_MODE = wholemodule;
+			};
+			name = Release;
+		};
+		AFE100000000000000000011 /* Target Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AFE100000000000000000013 /* Weiqi.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		AFE100000000000000000012 /* Target Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = AFE100000000000000000013 /* Weiqi.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AFE10000000000000000000B /* Target configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AFE100000000000000000011 /* Target Debug */,
+				AFE100000000000000000012 /* Target Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		AFE10000000000000000000C /* Project configurations */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				AFE10000000000000000000F /* Project Debug */,
+				AFE100000000000000000010 /* Project Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		AFE10000000000000000000D /* Local WeiqiCore */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/WeiqiCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		AFE10000000000000000000E /* WeiqiCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = AFE10000000000000000000D /* Local WeiqiCore */;
+			productName = WeiqiCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = AFE10000000000000000000A /* Project object */;
+}
