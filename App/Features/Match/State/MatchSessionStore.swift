@@ -24,18 +24,21 @@ final class MatchSessionStore {
     var hasUnreadChat: Bool = false
     var boardMaterial: BoardMaterial = .kaya
     var isShowingNewMatchSheet: Bool = false
-    var isShowingScorePlaceholderAlert: Bool = false
+    var showsScoreEstimate = false
+    var scoreEstimate: (position: ScoreEstimatePosition, result: ScoreEstimate)?
+    var scoreAnalysisEngine: KataGoEngine?
     var isShowingResignConfirmation: Bool = false
     var statusMessage: String? = nil
     var isAIThinking: Bool = false
     var viewingMoveIndex: Int? = nil
     var stonePlacement: StonePlacement?
     var coachHintPoint: BoardPoint?
+    var coachHintRequestID: UUID?
     let ogsClient = OGSClient.shared
     var aiEngine: KataGoEngine?
     var aiTask: Task<Void, Never>?
     var startedAIConfigId: UUID?
-    private var connectedOGSGameId: Int?
+    private(set) var ogsGame: OGSGameSession?
     private var pendingOptimisticMove: (
         previousStones: [BoardPoint: StoneColor],
         previousTurn: StoneColor,
@@ -43,6 +46,8 @@ final class MatchSessionStore {
         previousWhiteCaptures: Int
     )?
     private var lastOGSSnapshotGameId: Int?
+    private(set) var initialStones: [BoardPoint: StoneColor] = [:]
+    private(set) var initialPlayer: StoneColor = .black
 
     init(configuration: MatchConfiguration = MatchConfiguration()) {
         self.configuration = configuration
@@ -50,31 +55,33 @@ final class MatchSessionStore {
 
     func connectToOGSIfNeeded() {
         guard configuration.gameMode == .onlineOGS,
-              let gameId = activeOGSGameId,
-              connectedOGSGameId != gameId else {
-            return
-        }
-        connectedOGSGameId = gameId
-        setupOGSHandlers(gameId: gameId)
+              let gameId = configuration.ogsGameId,
+              ogsGame?.gameId != gameId else { return }
+        disconnectFromOGS()
+        let game = OGSGameSession(gameId: gameId, client: ogsClient)
+        ogsGame = game
+        setupOGSHandlers(game)
+        ogsClient.subscribeToGame(game)
     }
 
-    private var activeOGSGameId: Int? {
-        configuration.ogsGameId ?? ogsClient.activeGameId
+    func disconnectFromOGS() {
+        guard let ogsGame else { return }
+        ogsClient.unsubscribeFromGame(ogsGame)
+        self.ogsGame = nil
     }
 
     var hasLoadedOGSGame: Bool {
-        ogsClient.isGameLoaded(activeOGSGameId)
+        ogsGame?.isLoaded == true
     }
 
     func retryLoadingOGSGame() {
-        guard configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId else { return }
         statusMessage = nil
-        setupOGSHandlers(gameId: gameId)
+        ogsGame?.reload()
     }
 
     var isMatchFinished: Bool {
         if configuration.gameMode == .onlineOGS {
-            return ogsClient.gamePhase == .finished || statusMessage == "Resigned match."
+            return ogsGame?.gamePhase == .finished || statusMessage == "Resigned match."
         }
         return statusMessage?.contains("wins.") == true
     }
@@ -85,8 +92,8 @@ final class MatchSessionStore {
             return !isAIThinking && !isMatchFinished && currentTurn == configuration.playerColor
         }
         guard configuration.gameMode == .onlineOGS else { return true }
-        guard ogsClient.gamePhase == .play else { return false }
-        if let myColor = ogsClient.localPlayerColor {
+        guard ogsGame?.gamePhase == .play else { return false }
+        if let myColor = ogsGame?.localPlayerColor {
             return myColor == currentTurn
         }
         return false
@@ -94,12 +101,12 @@ final class MatchSessionStore {
 
     var isSpectatingOGS: Bool {
         configuration.gameMode == .onlineOGS
-            && ogsClient.localPlayerColor == nil
-            && ogsClient.blackPlayerName != nil
+            && ogsGame?.localPlayerColor == nil
+            && ogsGame?.blackPlayerName != nil
     }
 
     var showsPlayerControls: Bool {
-        configuration.gameMode != .onlineOGS || ogsClient.hasPlayerRole(in: activeOGSGameId)
+        configuration.gameMode != .onlineOGS || ogsGame?.localPlayerColor != nil
     }
 
     var isReviewingHistory: Bool {
@@ -114,16 +121,24 @@ final class MatchSessionStore {
     }
 
     var displayedStones: [BoardPoint: StoneColor] {
-        guard let targetCount = viewingMoveIndex, targetCount < moves.count else {
-            return stones
-        }
-        var board: [BoardPoint: StoneColor] = [:]
-        for move in moves.prefix(targetCount) {
+        isReviewingHistory ? replayedBoard.stones : stones
+    }
+
+    var replayedBoard: (stones: [BoardPoint: StoneColor], blackCaptures: Int, whiteCaptures: Int) {
+        var board = initialStones
+        var black = 0
+        var white = 0
+        for move in moves.prefix(effectiveViewingMoveNumber) {
             guard let pt = move.point else { continue }
             board[pt] = move.color
-            _ = removeCapturedOpponentGroups(in: &board, around: pt, opponent: move.color.opposite)
+            let captured = removeCapturedOpponentGroups(in: &board, around: pt, opponent: move.color.opposite)
+            if move.color == .black {
+                black += captured
+            } else {
+                white += captured
+            }
         }
-        return board
+        return (board, black, white)
     }
 
     var displayedLastMovePoint: BoardPoint? {
@@ -137,6 +152,7 @@ final class MatchSessionStore {
     func viewMove(at index: Int) {
         let clamped = max(0, min(index, moves.count))
         guard clamped != effectiveViewingMoveNumber else { return }
+        clearCoachHint()
         viewingMoveIndex = (clamped == moves.count) ? nil : clamped
         stonePlacement = displayedLastMovePoint.map { StonePlacement(point: $0) }
     }
@@ -157,8 +173,9 @@ final class MatchSessionStore {
         viewMove(at: moves.count)
     }
 
-    private func setupOGSHandlers(gameId: Int) {
-        ogsClient.onGameData = { [weak self] snapshot in
+    private func setupOGSHandlers(_ game: OGSGameSession) {
+        let gameId = game.gameId
+        game.onGameData = { [weak self] snapshot in
             guard let self, snapshot.gameId == gameId else { return }
             let previousMoveCount = self.moves.count
             let continuesLiveGame = self.lastOGSSnapshotGameId == gameId
@@ -178,7 +195,10 @@ final class MatchSessionStore {
             if let komi = snapshot.komi {
                 self.configuration.komi = komi
             }
-            self.stones.removeAll()
+            self.clearCoachHint()
+            self.initialStones = snapshot.initialStones
+            self.initialPlayer = snapshot.initialPlayer
+            self.stones = snapshot.initialStones
             self.moves.removeAll()
             self.viewingMoveIndex = nil
             if !continuesLiveGame { self.stonePlacement = nil }
@@ -196,7 +216,7 @@ final class MatchSessionStore {
             }
         }
 
-        ogsClient.onMoveReceived = { [weak self] col, row, moveNumber in
+        game.onMoveReceived = { [weak self] col, row, moveNumber in
             guard let self else { return }
             self.pendingOptimisticMove = nil
             if let moveNumber, moveNumber <= self.moves.count {
@@ -220,8 +240,9 @@ final class MatchSessionStore {
             }
         }
 
-        ogsClient.onMoveRejected = { [weak self] in
-            guard let self, let pending = self.pendingOptimisticMove else { return }
+        game.onMoveRejected = { [weak self, weak game] in
+            guard let self, let game, self.ogsGame === game,
+                  let pending = self.pendingOptimisticMove else { return }
             self.pendingOptimisticMove = nil
             self.stones = pending.previousStones
             self.currentTurn = pending.previousTurn
@@ -233,32 +254,30 @@ final class MatchSessionStore {
             self.stonePlacement = nil
         }
 
-        ogsClient.onUndoAccepted = { [weak self] _ in
-            guard let self else { return }
-            self.ogsClient.connectToGame(gameId)
+        game.onUndoAccepted = { [weak game] _ in
+            game?.reload()
         }
 
-        ogsClient.onChatReceived = { [weak self] username, text in
+        game.onChatReceived = { [weak self] username, text, sentAt in
             guard let self else { return }
             let sender: StoneColor
-            if let blackName = self.ogsClient.blackPlayerName, username == blackName {
+            if let blackName = self.ogsGame?.blackPlayerName, username == blackName {
                 sender = .black
-            } else if let whiteName = self.ogsClient.whitePlayerName, username == whiteName {
+            } else if let whiteName = self.ogsGame?.whitePlayerName, username == whiteName {
                 sender = .white
             } else {
                 sender = (username == self.ogsClient.currentUser?.username) ? .black : .white
             }
-            self.chatMessages.append(ChatMessage(sender: sender, senderName: username, text: text))
+            self.chatMessages.append(ChatMessage(sender: sender, senderName: username, text: text, timestamp: sentAt))
             if self.selectedInspectorTab != .chat {
                 self.hasUnreadChat = true
             }
         }
-
-        ogsClient.connectToGame(gameId)
     }
 
     @discardableResult
     func applyMoveLocally(col: Int, row: Int) -> Int {
+        clearCoachHint()
         if col >= 0 && row >= 0 {
             let pt = BoardPoint(row: row, col: col)
             let mover = currentTurn
@@ -270,13 +289,20 @@ final class MatchSessionStore {
                 whiteCaptures += captured
             }
             moves.append(MoveRecord(number: moves.count + 1, color: mover, point: pt))
-            currentTurn = mover.opposite
+            currentTurn = nextPlayer(after: mover, moveNumber: moves.count)
             return captured
         } else {
             moves.append(MoveRecord(number: moves.count + 1, color: currentTurn, point: nil))
             currentTurn = currentTurn.opposite
             return 0
         }
+    }
+
+    func nextPlayer(after mover: StoneColor, moveNumber: Int) -> StoneColor {
+        if let game = ogsGame, game.freeHandicapPlacement, moveNumber < game.handicap {
+            return mover
+        }
+        return mover.opposite
     }
 
     private func removeCapturedOpponentGroups(in board: inout [BoardPoint: StoneColor], around point: BoardPoint, opponent: StoneColor) -> Int {
@@ -362,7 +388,14 @@ final class MatchSessionStore {
 
     func startNewMatch(with config: MatchConfiguration) {
         stopAI()
+        disconnectFromOGS()
         configuration = config
+        stopScoreEstimate()
+        clearCoachHint()
+        pendingOptimisticMove = nil
+        lastOGSSnapshotGameId = nil
+        initialStones.removeAll()
+        initialPlayer = .black
         stones.removeAll()
         moves.removeAll()
         currentTurn = .black
@@ -374,6 +407,7 @@ final class MatchSessionStore {
         stonePlacement = nil
         statusMessage = nil
         isShowingNewMatchSheet = false
+        connectToOGSIfNeeded()
         if config.gameMode == .ai {
             startAIIfNeeded()
         }
@@ -396,28 +430,23 @@ final class MatchSessionStore {
             return
         }
 
-        if configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId {
-            guard hasLoadedOGSGame, !isSpectatingOGS else { return }
-            if ogsClient.gamePhase == .stoneRemoval {
+        if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
+            guard game.isLoaded, let myColor = game.localPlayerColor else { return }
+            if game.gamePhase == .stoneRemoval {
                 guard stones[point] != nil else { return }
-                let isCurrentlyRemoved = ogsClient.removedStones.contains(point)
-                ogsClient.setRemovedStones(gameId: gameId, stones: [point], removed: !isCurrentlyRemoved)
+                let isCurrentlyRemoved = game.removedStones.contains(point)
+                game.setRemovedStones(stones: [point], removed: !isCurrentlyRemoved)
                 return
             }
-            guard stones[point] == nil else { return }
+            guard game.gamePhase == .play, stones[point] == nil else { return }
             guard ogsClient.connectionState == .connected else {
                 statusMessage = "Connecting to OGS…"
                 ogsClient.ensureConnected()
                 return
             }
-            if let myColor = ogsClient.localPlayerColor {
-                guard myColor == currentTurn else {
-                    statusMessage = "Not your turn (you are \(myColor.displayName))."
-                    return
-                }
-            } else {
-                statusMessage = "Loading game #\(gameId)…"
-                ogsClient.connectToGame(gameId)
+            guard myColor == currentTurn else {
+                statusMessage = "Not your turn (you are \(myColor.displayName))."
                 return
             }
             if isSelfCapture(at: point, color: currentTurn) {
@@ -436,7 +465,7 @@ final class MatchSessionStore {
             if captured > 0 {
                 SoundManager.shared.playCapture(count: captured)
             }
-            ogsClient.sendMove(gameId: gameId, row: point.row, col: point.col)
+            game.sendMove(row: point.row, col: point.col)
             statusMessage = nil
             return
         }
@@ -463,6 +492,7 @@ final class MatchSessionStore {
                     try await engine.play(color: mover, point: point, boardSize: boardSize)
                     await self.requestAIMove()
                 } catch {
+                    guard !Task.isCancelled else { return }
                     self.isAIThinking = false
                     self.statusMessage = error.localizedDescription
                 }
@@ -487,12 +517,14 @@ final class MatchSessionStore {
     func passTurn() {
         viewingMoveIndex = nil
         stonePlacement = nil
-        if configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId {
-            if let myColor = ogsClient.localPlayerColor, myColor != currentTurn {
+        if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
+            guard let myColor = game.localPlayerColor, game.gamePhase == .play else { return }
+            if myColor != currentTurn {
                 statusMessage = "Not your turn to pass."
                 return
             }
-            ogsClient.sendPass(gameId: gameId)
+            game.sendPass()
             statusMessage = nil
             return
         }
@@ -513,6 +545,7 @@ final class MatchSessionStore {
                     try await engine.play(color: mover, point: nil, boardSize: boardSize)
                     await self.requestAIMove()
                 } catch {
+                    guard !Task.isCancelled else { return }
                     self.isAIThinking = false
                     self.statusMessage = error.localizedDescription
                 }
@@ -537,8 +570,10 @@ final class MatchSessionStore {
     func undoLastMove() {
         viewingMoveIndex = nil
         stonePlacement = nil
-        if configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId {
-            ogsClient.requestUndo(gameId: gameId, moveNumber: moves.count)
+        clearCoachHint()
+        if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
+            game.requestUndo(moveNumber: moves.count)
             statusMessage = "Undo request sent to opponent."
             return
         }
@@ -553,12 +588,22 @@ final class MatchSessionStore {
             rebuildBoardFromMoves()
             statusMessage = nil
             if let engine = aiEngine {
-                let needsAIMove = (currentTurn != configuration.playerColor)
+                let history = moves
+                let boardSize = configuration.boardSize.rawValue
+                isAIThinking = true
                 aiTask = Task { [weak self] in
-                    try? await engine.undo(count: actualCount)
-                    guard let self, !Task.isCancelled else { return }
-                    if needsAIMove {
-                        await self.requestAIMove()
+                    do {
+                        try await engine.syncBoard(moves: history, boardSize: boardSize)
+                        guard let self, !Task.isCancelled else { return }
+                        if self.currentTurn != self.configuration.playerColor {
+                            await self.requestAIMove()
+                        } else {
+                            self.isAIThinking = false
+                        }
+                    } catch {
+                        guard let self, !Task.isCancelled else { return }
+                        self.isAIThinking = false
+                        self.statusMessage = error.localizedDescription
                     }
                 }
             }
@@ -587,21 +632,23 @@ final class MatchSessionStore {
     }
 
     func acceptOGSUndo() {
-        guard let gameId = activeOGSGameId, let moveNumber = ogsClient.pendingUndoMoveNumber else { return }
-        ogsClient.acceptUndo(gameId: gameId, moveNumber: moveNumber)
+        guard let game = ogsGame, let moveNumber = game.pendingUndoMoveNumber else { return }
+        game.acceptUndo(moveNumber: moveNumber)
     }
 
     func acceptOGSScore() {
-        guard let gameId = activeOGSGameId else { return }
-        ogsClient.acceptRemovedStones(gameId: gameId)
+        guard let game = ogsGame, game.localPlayerColor != nil else { return }
+        game.acceptRemovedStones()
         statusMessage = "Score accepted."
     }
 
     func requestRematch() {
         guard showsPlayerControls else { return }
         if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
             Task {
                 await ogsClient.requestRematch(
+                    in: game,
                     boardSize: configuration.boardSize,
                     ruleset: configuration.ruleset,
                     komi: configuration.komi
@@ -616,29 +663,21 @@ final class MatchSessionStore {
 
     func acceptIncomingOGSChallenge() {
         Task {
-            await ogsClient.acceptIncomingChallenge()
+            await ogsClient.acceptIncomingChallenge(in: ogsGame)
         }
     }
 
     func switchToOGSGame(_ newGameId: Int) {
-        configuration.ogsGameId = newGameId
-        ogsClient.activeGameId = nil
-        stones.removeAll()
-        moves.removeAll()
-        blackCaptures = 0
-        whiteCaptures = 0
-        chatMessages.removeAll()
-        hasUnreadChat = false
-        viewingMoveIndex = nil
-        stonePlacement = nil
-        statusMessage = nil
-        connectedOGSGameId = newGameId
-        setupOGSHandlers(gameId: newGameId)
+        var next = configuration
+        next.ogsGameId = newGameId
+        startNewMatch(with: next)
     }
 
     func resignCurrentPlayer() {
-        if configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId {
-            ogsClient.resignGame(gameId: gameId)
+        clearCoachHint()
+        if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
+            game.resignGame()
             statusMessage = "Resigned match."
             return
         }
@@ -655,8 +694,9 @@ final class MatchSessionStore {
     func sendChatMessage(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if configuration.gameMode == .onlineOGS, let gameId = activeOGSGameId {
-            ogsClient.sendGameChat(gameId: gameId, body: trimmed)
+        if configuration.gameMode == .onlineOGS {
+            guard let game = ogsGame else { return }
+            game.sendGameChat(body: trimmed)
             return
         }
         chatMessages.append(ChatMessage(sender: currentTurn, text: trimmed))

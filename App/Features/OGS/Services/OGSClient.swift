@@ -8,6 +8,8 @@ final class OGSClient {
     static let shared = OGSClient()
 
     var connectionState: OGSConnectionState = .disconnected
+    var serverTimeOffset: TimeInterval = 0
+    private var socketLatency: TimeInterval = 0
     var currentUser: OGSUser?
     var jwtToken: String?
     var chatAuth: String?
@@ -20,53 +22,30 @@ final class OGSClient {
     var createdChallengeId: Int?
     var lobbyError: String?
 
-    // In-game realtime state
-    var clockState: OGSClockState?
-    var gamePhase: OGSGamePhase = .play
-    var removedStones: Set<BoardPoint> = []
-    var pendingUndoMoveNumber: Int?
-    var localRequestedUndoMoveNumber: Int?
     var incomingNotification: String?
     var incomingChallenge: OGSChallengeInvitation?
     var isRespondingToChallenge = false
-    var gameOutcome: String?
-    var gameWinner: StoneColor?
-    var gameIsDraw = false
-    var rematchSent: Bool = false
-    var localPlayerColor: StoneColor?
-    var blackPlayerName: String?
-    var whitePlayerName: String?
-    var gameError: String?
 
     // Lobby, spectate & community
     var liveGames: [OGSGameSummary] = []
     var lobbyChatMessages: [OGSLobbyChatMessage] = []
     var privateMessages: [Int: [OGSPrivateMessage]] = [:]
     var friendInvitations: [OGSFriendInvitation] = []
+    var gameHistoryRevision = 0
+    var recentlyFinishedGameIDs: Set<Int> = []
+    var gameHistoryRefreshTask: Task<Void, Never>?
 
-    var onGameData: ((_ snapshot: OGSGameDataSnapshot) -> Void)?
-    var onMoveReceived: ((_ col: Int, _ row: Int, _ number: Int?) -> Void)?
-    var onMoveRejected: (() -> Void)?
-    var onChatReceived: ((_ username: String, _ text: String) -> Void)?
-    var onUndoAccepted: ((_ moveNumber: Int) -> Void)?
-
-    var pendingGameConnectId: Int?
-    var connectedSocketGameId: Int?
-    var matchGameId: Int?
-    var playerRoleGameId: Int?
-    var loadedMatchId: Int?
-    var gameBootstrapTask: Task<Void, Never>?
-    var gameLoadTimeout: Task<Void, Never>?
+    var gameSessions: [UUID: OGSGameSession] = [:]
+    var connectedSocketGameIds: Set<Int> = []
+    var activeGameSourceID: UUID?
+    var pendingChallengeSourceID: UUID?
     var pendingChallengeGameId: Int?
     var keepsChallengeAlive = false
     var challengeKeepaliveTask: Task<Void, Never>?
     var handledChallengeIds: Set<Int> = []
-    var seenGameChatKeys: Set<String> = []
     var wantsLobbyChat: Bool = false
     var hasJoinedLobbyChat: Bool = false
     var gameAuthByGameId: [Int: String] = [:]
-    var blackPlayerId: Int?
-    var whitePlayerId: Int?
     var nextAckId: Int = 1
     var ackHandlers: [Int: (Any) -> Void] = [:]
 
@@ -160,15 +139,17 @@ final class OGSClient {
 
         if text == "2" {
             sendRaw("3")
+            if connectionState == .connected { pingServerClock() }
             return
         }
 
         if text.hasPrefix("40") {
             connectionState = .connected
             authenticateSocketIfNeeded()
+            pingServerClock()
             emit("seek_graph/connect", payload: ["channel": "global"])
-            if let pendingId = pendingGameConnectId {
-                emitGameConnect(pendingId)
+            for game in gameSessions.values where game.bootstrapTask == nil {
+                emitGameConnect(game.gameId)
             }
             watchCreatedChallenge()
             if wantsLobbyChat {
@@ -204,10 +185,21 @@ final class OGSClient {
 
     func handleSocketEvent(_ eventName: String, payloadObject: Any?) {
         switch eventName {
+        case "net/pong":
+            if let payload = payloadObject as? [String: Any],
+               let sent = payload["client"] as? Double,
+               let server = payload["server"] as? Double {
+                let received = Date().timeIntervalSince1970 * 1_000
+                let roundTrip = received - sent
+                if (0..<10_000).contains(roundTrip) {
+                    socketLatency = roundTrip
+                    serverTimeOffset = (server - (sent + roundTrip / 2)) / 1_000
+                }
+            }
         case "automatch/start":
             if let payload = payloadObject as? [String: Any],
                let gameId = payload["game_id"] as? Int {
-                activeGameId = gameId
+                announceGame(gameId)
                 isSearchingMatch = false
             }
         case "seekgraph/global":
@@ -220,7 +212,7 @@ final class OGSClient {
                 if gameId == pendingChallengeGameId {
                     openAcceptedChallenge(gameId: gameId)
                 } else if isSearchingMatch {
-                    activeGameId = gameId
+                    announceGame(gameId)
                     isSearchingMatch = false
                 }
             }
@@ -277,6 +269,14 @@ final class OGSClient {
         default:
             handleGameScopedEvent(eventName, payloadObject: payloadObject)
         }
+    }
+
+    private func pingServerClock() {
+        emit("net/ping", payload: [
+            "client": Date().timeIntervalSince1970 * 1_000,
+            "drift": -serverTimeOffset * 1_000,
+            "latency": socketLatency
+        ])
     }
 
 

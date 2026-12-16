@@ -68,16 +68,18 @@ extension OGSClient {
     func signOut() {
         disconnect()
         currentUser = nil
+        gameHistoryRefreshTask?.cancel()
+        gameHistoryRefreshTask = nil
+        recentlyFinishedGameIDs.removeAll()
         jwtToken = nil
         chatAuth = nil
         csrfToken = nil
         activeGameId = nil
-        matchGameId = nil
-        playerRoleGameId = nil
-        loadedMatchId = nil
-        pendingGameConnectId = nil
-        gameBootstrapTask?.cancel()
-        gameLoadTimeout?.cancel()
+        activeGameSourceID = nil
+        for game in gameSessions.values {
+            game.cancelLoading()
+            game.isLoaded = false
+        }
         incomingChallenge = nil
         incomingNotification = nil
         handledChallengeIds.removeAll()
@@ -124,7 +126,7 @@ extension OGSClient {
         if !preservingCreatedChallenge {
             clearCreatedChallenge()
         }
-        connectedSocketGameId = nil
+        connectedSocketGameIds.removeAll()
         hasJoinedLobbyChat = false
         openChallenges.removeAll()
         let pendingAcks = ackHandlers.values

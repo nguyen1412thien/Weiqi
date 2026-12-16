@@ -80,12 +80,12 @@ actor KataGoEngine {
         return nil
     }
 
-    static func ensureConfigFile(maxVisits: Int) throws -> URL {
+    static func ensureConfigFile(maxVisits: Int, filename: String = "gtp_weiqi.cfg") throws -> URL {
         let fm = FileManager.default
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("Weiqi", isDirectory: true)
         try fm.createDirectory(at: appSupport, withIntermediateDirectories: true)
-        let configURL = appSupport.appendingPathComponent("gtp_weiqi.cfg")
+        let configURL = appSupport.appendingPathComponent(filename)
 
         let configText = """
         logAllGTPCommunication = false
@@ -105,7 +105,10 @@ actor KataGoEngine {
         return configURL
     }
 
-    func start(boardSize: Int, komi: Double, ruleset: Ruleset, difficulty: AIDifficulty) async throws {
+    func start(
+        boardSize: Int, komi: Double, ruleset: Ruleset, difficulty: AIDifficulty,
+        configFilename: String = "gtp_weiqi.cfg"
+    ) throws {
         stop()
 
         guard let binaryURL = Self.locateBinary() else {
@@ -114,7 +117,7 @@ actor KataGoEngine {
         guard let modelURL = Self.locateModel() else {
             throw KataGoError.modelNotFound
         }
-        let configURL = try Self.ensureConfigFile(maxVisits: difficulty.maxVisits)
+        let configURL = try Self.ensureConfigFile(maxVisits: difficulty.maxVisits, filename: configFilename)
 
         let proc = Process()
         proc.executableURL = binaryURL
@@ -166,14 +169,19 @@ actor KataGoEngine {
     }
 
     func play(color: StoneColor, point: BoardPoint?, boardSize: Int) throws {
+        try Task.checkCancellation()
         let colorToken = color == .black ? "B" : "W"
         let coord = point?.coordinateLabel(boardSize: boardSize) ?? "PASS"
         _ = try sendCommand("play \(colorToken) \(coord)")
     }
 
     func genmove(color: StoneColor, boardSize: Int) throws -> KataGoMoveResult {
+        try Task.checkCancellation()
         let colorToken = color == .black ? "B" : "W"
-        let reply = try sendCommand("genmove \(colorToken)")
+        return try moveResult(from: sendCommand("genmove \(colorToken)"), boardSize: boardSize)
+    }
+
+    private func moveResult(from reply: String, boardSize: Int) throws -> KataGoMoveResult {
         let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
 
         if trimmed == "PASS" {
@@ -188,14 +196,16 @@ actor KataGoEngine {
         return .move(point)
     }
 
-    func undo(count: Int) throws {
-        for _ in 0..<count {
-            _ = try sendCommand("undo")
-        }
-    }
-
-    func syncBoard(moves: [MoveRecord], boardSize: Int) throws {
+    func syncBoard(moves: [MoveRecord], boardSize: Int, initialStones: [BoardPoint: StoneColor] = [:]) throws {
+        try Task.checkCancellation()
         _ = try sendCommand("clear_board")
+        if !initialStones.isEmpty {
+            let placements = initialStones.map { point, color in
+                let token = color == .black ? "B" : "W"
+                return "\(token) \(point.coordinateLabel(boardSize: boardSize))"
+            }
+            _ = try sendCommand("set_position " + placements.joined(separator: " "))
+        }
         for move in moves {
             try play(color: move.color, point: move.point, boardSize: boardSize)
         }
@@ -208,18 +218,15 @@ actor KataGoEngine {
     }
 
     func analyzePosition(for color: StoneColor, boardSize: Int) throws -> PositionAnalysis {
-        let moveResult = try genmove(color: color, boardSize: boardSize)
-        let bestPoint: BoardPoint? = switch moveResult {
+        try Task.checkCancellation()
+        let player = color == .black ? "B" : "W"
+        let search = try sendCommand("kata-search \(player)")
+        let bestPoint: BoardPoint? = switch try moveResult(from: search, boardSize: boardSize) {
         case .move(let pt): pt
         case .pass, .resign: nil
         }
 
-        let raw = try sendCommand("kata-raw-nn 0")
-        if case .move = moveResult {
-            _ = try? sendCommand("undo")
-        } else if case .pass = moveResult {
-            _ = try? sendCommand("undo")
-        }
+        let raw = try sendCommand("kata-raw-nn \(player) 0")
 
         var whiteWin = 0.5
         var whiteLead = 0.0
@@ -238,6 +245,28 @@ actor KataGoEngine {
             blackLead: -whiteLead,
             bestMove: bestPoint
         )
+    }
+
+    func estimateScore(for position: ScoreEstimatePosition) throws -> ScoreEstimate {
+        try Task.checkCancellation()
+        let boardSize = position.boardSize
+        if process?.isRunning != true {
+            try start(
+                boardSize: boardSize, komi: position.komi, ruleset: position.ruleset, difficulty: .beginner,
+                configFilename: "gtp_weiqi_score.cfg"
+            )
+        }
+        if currentBoardSize != boardSize {
+            _ = try sendCommand("boardsize \(boardSize)")
+            currentBoardSize = boardSize
+        }
+        _ = try sendCommand("komi \(position.komi)")
+        let rules = position.ruleset == .chinese ? "chinese" : "japanese"
+        _ = try sendCommand("kata-set-rules \(rules)")
+        try syncBoard(moves: position.moves, boardSize: boardSize, initialStones: position.initialStones)
+        let player = position.playerToMove == .black ? "B" : "W"
+        let response = try sendCommand("kata-raw-nn \(player) 0")
+        return try ScoreEstimate.fromKataGo(response, for: position)
     }
 
     // MARK: - GTP I/O

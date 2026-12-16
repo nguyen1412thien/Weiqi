@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MatchWindowView: View {
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("weiqi.app.language") private var appLanguage = "en"
     @State private var store: MatchSessionStore
     @State private var isShowingOGSConnectSheet = false
 
@@ -10,12 +11,21 @@ struct MatchWindowView: View {
     }
 
     var body: some View {
+        let scorePosition = store.scoreEstimatePosition
+        let estimate = store.scoreEstimate.flatMap { $0.position == scorePosition ? $0.result : nil }
         ZStack {
             Color(nsColor: .windowBackgroundColor)
                 .ignoresSafeArea()
 
-            GobanView(store: store)
+            GobanView(store: store, scoreMarks: estimate?.marks ?? [:])
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .top) {
+            if scorePosition != nil {
+                scoreEstimateLabel(estimate)
+                    .padding(.top, 6)
+                    .allowsHitTesting(false)
+            }
         }
         .navigationTitle("Weiqi")
         .navigationSubtitle(store.windowSubtitle)
@@ -58,15 +68,15 @@ struct MatchWindowView: View {
                             .padding(.horizontal, 6)
                     }
                 }
+            }
 
+            if store.canEstimateScore {
                 ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        store.isShowingScorePlaceholderAlert = true
-                    } label: {
-                        Text("Score")
-                            .padding(.horizontal, 6)
+                    Toggle(isOn: $store.showsScoreEstimate) {
+                        Label(scoreEstimateTitle, systemImage: "gauge.with.dots.needle.50percent")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .toggleStyle(.button)
+                    .help(scoreEstimateTitle)
                 }
             }
 
@@ -81,11 +91,6 @@ struct MatchWindowView: View {
         .sheet(isPresented: $isShowingOGSConnectSheet) {
             OGSConnectSheet(client: store.ogsClient, configuration: store.configuration)
         }
-        .alert("Score", isPresented: $store.isShowingScorePlaceholderAlert) {
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text("Scoring and dead-stone marking will be connected to WeiqiCore in Milestone 1.")
-        }
         .confirmationDialog("Resign current match?", isPresented: $store.isShowingResignConfirmation, titleVisibility: .visible) {
             Button("Resign", role: .destructive) {
                 store.resignCurrentPlayer()
@@ -99,18 +104,72 @@ struct MatchWindowView: View {
         .task(id: store.configuration.id) {
             store.startAIIfNeeded()
         }
+        .task(id: scorePosition) {
+            if let scorePosition {
+                await store.refreshScoreEstimate(for: scorePosition)
+            }
+        }
+        .onChange(of: store.showsScoreEstimate) { _, isEnabled in
+            if !isEnabled { store.stopScoreEstimate() }
+        }
+        .onChange(of: store.canEstimateScore) { _, canEstimate in
+            if !canEstimate { store.stopScoreEstimate() }
+        }
+        .onKeyPress(.escape) {
+            guard store.showsScoreEstimate else { return .ignored }
+            store.stopScoreEstimate()
+            return .handled
+        }
         .onChange(of: store.ogsClient.activeGameId) { _, newGameId in
-            if store.configuration.gameMode == .onlineOGS, let newGameId, newGameId != store.configuration.ogsGameId {
+            guard let newGameId, let game = store.ogsGame,
+                  store.ogsClient.activeGameSourceID == game.id else { return }
+            store.ogsClient.activeGameId = nil
+            store.ogsClient.activeGameSourceID = nil
+            guard newGameId != game.gameId else { return }
+            if store.isMatchFinished {
                 store.switchToOGSGame(newGameId)
+            } else {
+                var configuration = store.configuration
+                configuration.id = UUID()
+                configuration.ogsGameId = newGameId
+                openWindow(id: "match", value: configuration)
             }
         }
         .onDisappear {
             store.stopAI()
+            store.stopScoreEstimate()
+            store.disconnectFromOGS()
             if store.configuration.gameMode == .onlineOGS {
                 openWindow(id: "ogs-lobby")
             } else {
                 openWindow(id: "new-match")
             }
         }
+    }
+
+    private var scoreEstimateTitle: String {
+        AppL10n.t("Estimate Score", "Ước tính điểm", lang: appLanguage)
+    }
+
+    private func scoreEstimateLabel(_ estimate: ScoreEstimate?) -> some View {
+        let text: String
+        if let estimate {
+            let lead = estimate.blackLead
+            let points = abs(lead).formatted(.number.precision(.fractionLength(1)))
+            if abs(lead) < 0.05 {
+                text = AppL10n.t("Estimated tie", "Ước tính hòa", lang: appLanguage)
+            } else if lead > 0 {
+                text = AppL10n.t("Black ahead by ~\(points)", "Đen dẫn khoảng \(points) điểm", lang: appLanguage)
+            } else {
+                text = AppL10n.t("White ahead by ~\(points)", "Trắng dẫn khoảng \(points) điểm", lang: appLanguage)
+            }
+        } else {
+            text = AppL10n.t("Estimating score…", "Đang ước tính điểm…", lang: appLanguage)
+        }
+        return Text(text)
+            .font(.callout.weight(.medium).monospacedDigit())
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(.regularMaterial, in: .capsule)
     }
 }

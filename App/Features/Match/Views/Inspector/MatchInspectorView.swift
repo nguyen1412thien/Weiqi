@@ -65,7 +65,7 @@ struct MatchInspectorView: View {
                     }
                     Spacer()
                     if !store.hasLoadedOGSGame {
-                        if store.ogsClient.gameError != nil {
+                        if store.ogsGame?.gameError != nil {
                             Button("Retry", action: store.retryLoadingOGSGame)
                                 .controlSize(.small)
                         } else {
@@ -77,7 +77,7 @@ struct MatchInspectorView: View {
                                     .controlSize(.mini)
                             }
                         }
-                    } else if let myColor = store.ogsClient.localPlayerColor {
+                    } else if let myColor = store.ogsGame?.localPlayerColor {
                         Text("You: \(myColor.displayName)")
                             .font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
@@ -120,7 +120,7 @@ struct MatchInspectorView: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            let onlineError = store.configuration.gameMode == .onlineOGS ? store.ogsClient.gameError : nil
+            let onlineError = store.configuration.gameMode == .onlineOGS ? store.ogsGame?.gameError : nil
             if let statusMessage = onlineError ?? store.statusMessage {
                 Text(statusMessage)
                     .font(.callout)
@@ -131,9 +131,9 @@ struct MatchInspectorView: View {
             }
 
             if store.configuration.gameMode == .onlineOGS,
-               let myColor = store.ogsClient.localPlayerColor,
-               let undoMove = store.ogsClient.pendingUndoMoveNumber {
-                let isMyOwnRequest = undoMove == store.ogsClient.localRequestedUndoMoveNumber
+               let myColor = store.ogsGame?.localPlayerColor,
+               let undoMove = store.ogsGame?.pendingUndoMoveNumber {
+                let isMyOwnRequest = undoMove == store.ogsGame?.localRequestedUndoMoveNumber
                     || (undoMove > 0 && undoMove <= store.moves.count && store.moves[undoMove - 1].color == myColor)
                 HStack {
                     if isMyOwnRequest {
@@ -159,29 +159,29 @@ struct MatchInspectorView: View {
             if store.isMatchFinished {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
-                        if store.configuration.gameMode == .onlineOGS, let winner = store.ogsClient.gameWinner {
+                        if store.configuration.gameMode == .onlineOGS, let winner = store.ogsGame?.gameWinner {
                             Text("\(playerName(for: winner)) wins")
                                 .font(.caption.weight(.semibold))
                             Text("\(playerName(for: winner.opposite)) loses")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
-                            if let outcome = store.ogsClient.gameOutcome {
+                            if let outcome = store.ogsGame?.gameOutcome {
                                 Text(outcome)
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         } else {
-                            Text(store.ogsClient.gameIsDraw ? "Draw" : store.ogsClient.gameOutcome ?? "Match Finished")
+                            Text(store.ogsGame?.gameIsDraw == true ? "Draw" : store.ogsGame?.gameOutcome ?? "Match Finished")
                                 .font(.caption.weight(.semibold))
                         }
-                        if store.showsPlayerControls && store.ogsClient.rematchSent {
+                        if store.showsPlayerControls && store.ogsGame?.rematchSent == true {
                             Text("Rematch sent — waiting…")
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
                     }
                     Spacer()
-                    if store.showsPlayerControls && !store.ogsClient.rematchSent {
+                    if store.showsPlayerControls && store.ogsGame?.rematchSent != true {
                         Button("Rematch") {
                             store.requestRematch()
                         }
@@ -207,7 +207,7 @@ struct MatchInspectorView: View {
                     Spacer()
                     Button("Decline") {
                         Task {
-                            await store.ogsClient.declineIncomingChallenge()
+                            await store.ogsClient.declineIncomingChallenge(in: store.ogsGame)
                         }
                     }
                     .controlSize(.small)
@@ -224,7 +224,7 @@ struct MatchInspectorView: View {
                 .background(Color.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            if store.configuration.gameMode == .onlineOGS, store.ogsClient.gamePhase == .stoneRemoval {
+            if store.configuration.gameMode == .onlineOGS, store.ogsGame?.gamePhase == .stoneRemoval {
                 HStack {
                     Text("Scoring phase")
                         .font(.caption.weight(.semibold))
@@ -260,7 +260,7 @@ struct MatchInspectorView: View {
             return "KataGo (\(store.configuration.aiDifficulty.rawValue))"
         }
         guard store.configuration.gameMode == .onlineOGS else { return color.displayName }
-        let name = color == .black ? store.ogsClient.blackPlayerName : store.ogsClient.whitePlayerName
+        let name = color == .black ? store.ogsGame?.blackPlayerName : store.ogsGame?.whitePlayerName
         return name ?? color.displayName
     }
 
@@ -271,7 +271,7 @@ struct MatchInspectorView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                TimelineView(.periodic(from: .now, by: 0.25)) { context in
                     VStack(spacing: 8) {
                         PlayerCardView(
                             color: .black,
@@ -395,10 +395,12 @@ struct MatchInspectorView: View {
                                                 .fill(isOutgoing ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.1)))
                                         )
 
-                                    Text(message.timestamp.formatted(date: .omitted, time: .shortened))
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                        .padding(.horizontal, 6)
+                                    if let timestamp = message.timestamp {
+                                        Text(timestamp.formatted(date: .omitted, time: .shortened))
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                            .padding(.horizontal, 6)
+                                    }
                                 }
 
                                 if !isOutgoing { Spacer(minLength: 36) }
@@ -440,7 +442,7 @@ struct MatchInspectorView: View {
 
             if store.configuration.gameMode == .ai || store.configuration.gameMode == .onlineOGS {
                 HStack(spacing: 8) {
-                    if !store.isSpectatingOGS {
+                    if store.showsPlayerControls {
                         Button {
                             store.coachHint(language: coachLanguage)
                         } label: {
@@ -558,35 +560,17 @@ struct MatchInspectorView: View {
     }
 
     private func clockSubtitle(for color: StoneColor, now: Date, defaultText: String) -> String {
-        guard store.configuration.gameMode == .onlineOGS, let clock = store.ogsClient.clockState else {
+        guard store.configuration.gameMode == .onlineOGS, let clock = store.ogsGame?.clockState else {
             return defaultText
         }
-        let rawBaseSeconds = color == .black ? clock.blackTimeLeft : clock.whiteTimeLeft
-        let periods = color == .black ? clock.blackPeriodsLeft : clock.whitePeriodsLeft
-        let periodTime = color == .black ? clock.blackPeriodTime : clock.whitePeriodTime
-        let baseSeconds: Double = (rawBaseSeconds <= 0 && (periods ?? 0) > 0) ? Double(periodTime ?? 0) : rawBaseSeconds
-        let isClockRunning = store.ogsClient.gamePhase == .play && store.currentTurn == color
-        let elapsed = isClockRunning ? max(0, now.timeIntervalSince(clock.lastUpdate)) : 0
-        let remaining = max(0, Int((baseSeconds - elapsed).rounded(.down)))
-        if isClockRunning && store.ogsClient.localPlayerColor == color {
-            SoundManager.shared.playCountdownTickIfNeeded(secondsRemaining: remaining)
+        let reading = clock.reading(
+            for: color, at: now, serverTimeOffset: store.ogsClient.serverTimeOffset,
+            isPlaying: store.ogsGame?.gamePhase == .play, fallbackTurn: store.currentTurn
+        )
+        if reading.isRunning && store.ogsGame?.localPlayerColor == color {
+            SoundManager.shared.playCountdownTickIfNeeded(secondsRemaining: reading.secondsRemaining)
         }
-
-        let formatted: String
-        if remaining >= 3600 {
-            let hours = remaining / 3600
-            let mins = (remaining % 3600) / 60
-            formatted = String(format: "%dh %02dm", hours, mins)
-        } else {
-            let mins = remaining / 60
-            let secs = remaining % 60
-            formatted = String(format: "%d:%02d", mins, secs)
-        }
-
-        if let periods, periods > 0, let periodTime {
-            return "\(formatted) · \(periods)×\(periodTime)s"
-        }
-        return formatted
+        return reading.subtitle
     }
 
     private struct MovePair: Identifiable {

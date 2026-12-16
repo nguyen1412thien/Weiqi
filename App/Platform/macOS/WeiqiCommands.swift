@@ -49,11 +49,15 @@ struct WeiqiCommands: Commands {
 
             Divider()
 
-            Button("Score…") {
-                session?.isShowingScorePlaceholderAlert = true
-            }
+            Toggle(
+                AppL10n.t("Estimate Score", "Ước tính điểm", lang: appLanguage),
+                isOn: Binding(
+                    get: { session?.showsScoreEstimate ?? false },
+                    set: { session?.showsScoreEstimate = $0 }
+                )
+            )
             .keyboardShortcut("e", modifiers: .command)
-            .disabled(!showsPlayerControls)
+            .disabled(session?.canEstimateScore != true)
 
             Button("Resign") {
                 session?.isShowingResignConfirmation = true

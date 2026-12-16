@@ -9,6 +9,18 @@ let package = Package(
         .library(name: "WeiqiCore", targets: ["WeiqiCore"])
     ],
     targets: [
-        .target(name: "WeiqiCore", exclude: ["Rules/.gitkeep"])
-    ]
+        .target(
+            name: "OGSScoreEstimator",
+            exclude: ["UPSTREAM.md", "upstream/Goban.cc"],
+            sources: ["upstream/jsbindings.cc"],
+            cxxSettings: [.define("EMSCRIPTEN"), .define("USE_THREADS", to: "1")]
+        ),
+        .target(
+            name: "WeiqiCore",
+            dependencies: ["OGSScoreEstimator"],
+            exclude: ["Rules/.gitkeep"],
+            resources: [.copy("Resources/OGSScoreEstimator-LICENSE.txt")]
+        )
+    ],
+    cxxLanguageStandard: .cxx17
 )

@@ -11,6 +11,12 @@ struct OGSPlayerProfileView: View {
     @State private var profile: OGSPlayerProfile?
     @State private var isLoading = true
     @State private var statusBanner: String?
+    @State private var history: [OGSGameSummary] = []
+    @State private var historyPage = 0
+    @State private var hasMoreGames = false
+    @State private var isLoadingHistory = false
+    @State private var historyError: String?
+    @State private var historyRequestID: UUID?
 
     @State private var isShowingNoteEditor = false
     @State private var noteText: String = ""
@@ -20,27 +26,39 @@ struct OGSPlayerProfileView: View {
 
     @State private var isShowingBlockConfirm = false
 
+    private let contentInset: CGFloat = 20
     private var noteStorageKey: String { "ogs.playerNote.\(player.id)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            profileHeader
+            VStack(alignment: .leading, spacing: 16) {
+                profileHeader
 
-            Divider()
+                Divider()
 
-            ScrollView {
-                profileContent
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if client.currentUser?.id != player.id || statusBanner != nil || isShowingNoteEditor {
+                    profileContent
+                }
+            }
+            .padding(.horizontal, contentInset)
+
+            VStack(alignment: .leading, spacing: 9) {
+                historyHeader
+                    .padding(.horizontal, contentInset)
+
+                ScrollView {
+                    gameHistory
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentMargins(.horizontal, contentInset, for: .scrollContent)
             }
         }
-        .padding(20)
+        .padding(.vertical, contentInset)
         .frame(width: 380)
         .presentationSizing(.fitted)
         .presentationBackground(Color(nsColor: .windowBackgroundColor))
-        .task {
-            profile = try? await client.fetchPlayerProfile(id: player.id)
-            isLoading = false
-        }
+        .task(id: client.gameHistoryRevision) { await loadProfile() }
+        .task(id: client.gameHistoryRevision) { await loadHistory(page: 1) }
         .confirmationDialog("Block \(player.username)?", isPresented: $isShowingBlockConfirm, titleVisibility: .visible) {
             Button("Block", role: .destructive) {
                 Task {
@@ -72,10 +90,12 @@ struct OGSPlayerProfileView: View {
                     .font(.title3.weight(.semibold))
                 if let profile {
                     HStack(spacing: 8) {
-                        if let rank = profile.ranking {
-                            Text("Rank \(Int(rank))")
+                        if let rank = profile.rankLabel {
+                            Text(rank)
                         }
-                        Text("W: \(profile.wins) / L: \(profile.losses)")
+                        if let rating = profile.rating {
+                            Text("Rating \(rating.formatted(.number.precision(.fractionLength(0))))")
+                        }
                         if let country = profile.country, !country.isEmpty {
                             Text(country.uppercased())
                         }
@@ -84,6 +104,10 @@ struct OGSPlayerProfileView: View {
                     .foregroundStyle(.secondary)
                 } else if isLoading {
                     Text("Loading profile…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("Could not load rating.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -95,6 +119,96 @@ struct OGSPlayerProfileView: View {
                 dismiss()
             }
             .keyboardShortcut(.cancelAction)
+        }
+    }
+
+    private var historyHeader: some View {
+        HStack {
+            Text("Game History")
+                .font(.headline)
+            Spacer()
+            Button("Refresh", systemImage: "arrow.clockwise") {
+                Task {
+                    async let games: Void = loadHistory(page: 1)
+                    await loadProfile()
+                    await games
+                }
+            }
+            .labelStyle(.iconOnly)
+            .help("Refresh Profile and History")
+            .disabled(isLoadingHistory)
+        }
+    }
+
+    private var gameHistory: some View {
+        LazyVStack(alignment: .leading, spacing: 9) {
+            if let historyError {
+                Text(historyError).font(.caption).foregroundStyle(.secondary)
+            } else if history.isEmpty {
+                Text(isLoadingHistory ? "Loading games…" : "No finished games.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(history) { game in
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(game.blackUsername) vs \(game.whiteUsername)")
+                            .font(.callout.weight(.medium))
+                        Text([game.boardLabel, game.resultLabel,
+                              game.endedAt?.formatted(date: .abbreviated, time: .omitted) ?? ""]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Open") {
+                        openWindow(id: "match", value: MatchConfiguration(gameMode: .onlineOGS, ogsGameId: game.id))
+                    }
+                    .controlSize(.small)
+                }
+                .padding(8)
+                .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 8))
+            }
+            if hasMoreGames {
+                Button("Load More") {
+                    Task { await loadHistory(page: historyPage + 1) }
+                }
+                .disabled(isLoadingHistory)
+            }
+        }
+    }
+
+    private func loadProfile() async {
+        let revision = client.gameHistoryRevision
+        if let updated = try? await client.fetchPlayerProfile(id: player.id),
+           !Task.isCancelled, client.gameHistoryRevision == revision {
+            profile = updated
+        }
+        if !Task.isCancelled { isLoading = false }
+    }
+
+    private func loadHistory(page: Int) async {
+        let requestID = UUID()
+        historyRequestID = requestID
+        isLoadingHistory = true
+        historyError = nil
+        defer {
+            if historyRequestID == requestID { isLoadingHistory = false }
+        }
+        do {
+            let result = try await client.fetchGameHistory(playerID: player.id, page: page)
+            guard !Task.isCancelled, historyRequestID == requestID else { return }
+            if page == 1 {
+                history = result.games
+            } else {
+                let existing = Set(history.map(\.id))
+                history += result.games.filter { !existing.contains($0.id) }
+            }
+            historyPage = page
+            hasMoreGames = result.hasMore
+        } catch {
+            guard !Task.isCancelled, historyRequestID == requestID else { return }
+            historyError = "Could not load game history."
         }
     }
 

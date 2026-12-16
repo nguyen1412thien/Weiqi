@@ -49,6 +49,7 @@ extension MatchSessionStore {
     }
 
     func requestAIMove() async {
+        guard !Task.isCancelled else { return }
         guard let engine = aiEngine, configuration.gameMode == .ai, !isMatchFinished else {
             isAIThinking = false
             return
@@ -92,25 +93,35 @@ extension MatchSessionStore {
     }
 
     func coachHint(language: LearnLanguage) {
-        guard (configuration.gameMode == .ai || configuration.gameMode == .onlineOGS), !isAIThinking else { return }
-        let localColor = configuration.gameMode == .onlineOGS
-            ? (ogsClient.localPlayerColor ?? configuration.playerColor)
-            : configuration.playerColor
+        guard (configuration.gameMode == .ai || configuration.gameMode == .onlineOGS),
+              !isAIThinking, !isReviewingHistory, !isMatchFinished else { return }
+        let localColor: StoneColor
+        if configuration.gameMode == .onlineOGS {
+            guard let playerColor = ogsGame?.localPlayerColor else { return }
+            localColor = playerColor
+        } else {
+            localColor = configuration.playerColor
+        }
         guard currentTurn == localColor else {
             let msg = language == .vi ? "Chưa đến lượt của bạn." : "It's not your turn yet."
             appendCoachMessage(msg, language: language)
             return
         }
         let boardSize = configuration.boardSize.rawValue
+        let turn = currentTurn
+        let requestID = UUID()
+        coachHintRequestID = requestID
 
         Task {
             do {
                 let engine = try await ensureCoachEngine()
-                let analysis = try await engine.analyzePosition(for: currentTurn, boardSize: boardSize)
+                guard coachHintRequestID == requestID else { return }
+                let analysis = try await engine.analyzePosition(for: turn, boardSize: boardSize)
+                guard coachHintRequestID == requestID else { return }
                 coachHintPoint = analysis.bestMove
                 let coord = analysis.bestMove?.coordinateLabel(boardSize: boardSize) ?? "Pass"
                 let blackPct = Int((analysis.blackWinrate * 100).rounded())
-                let playerPct = configuration.playerColor == .black ? blackPct : (100 - blackPct)
+                let playerPct = localColor == .black ? blackPct : (100 - blackPct)
                 let zone: String = {
                     guard let pt = analysis.bestMove else { return "passing" }
                     let edgeDist = min(pt.row, pt.col, boardSize - 1 - pt.row, boardSize - 1 - pt.col)
@@ -127,9 +138,16 @@ extension MatchSessionStore {
                     : "Move Hint: Play at \(coord) — strong tactical choice for \(zone) (estimated winrate: \(playerPct)%)."
                 appendCoachMessage(text, language: language)
             } catch {
-                appendCoachMessage(error.localizedDescription, language: language)
+                if coachHintRequestID == requestID {
+                    appendCoachMessage(error.localizedDescription, language: language)
+                }
             }
         }
+    }
+
+    func clearCoachHint() {
+        coachHintPoint = nil
+        coachHintRequestID = nil
     }
 
     func coachEvaluate(language: LearnLanguage) {
@@ -160,7 +178,7 @@ extension MatchSessionStore {
     private func ensureCoachEngine() async throws -> KataGoEngine {
         if let existing = aiEngine {
             if configuration.gameMode == .onlineOGS {
-                try await existing.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue)
+                try await existing.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue, initialStones: initialStones)
             }
             return existing
         }
@@ -171,7 +189,7 @@ extension MatchSessionStore {
             ruleset: configuration.ruleset,
             difficulty: .pro
         )
-        try await engine.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue)
+        try await engine.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue, initialStones: initialStones)
         aiEngine = engine
         return engine
     }

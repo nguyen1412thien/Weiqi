@@ -45,19 +45,6 @@ struct OGSFriendInvitation: Identifiable, Equatable, Sendable {
     var id: Int { playerId }
 }
 
-struct OGSClockState: Equatable, Sendable {
-    var blackTimeLeft: Double
-    var whiteTimeLeft: Double
-    var blackPeriodsLeft: Int?
-    var whitePeriodsLeft: Int?
-    var blackPeriodTime: Int?
-    var whitePeriodTime: Int?
-    var blackPlayerId: Int?
-    var whitePlayerId: Int?
-    var currentPlayerId: Int?
-    var lastUpdate: Date
-}
-
 enum OGSSpeedPreset: String, CaseIterable, Identifiable, Sendable {
     case blitz = "Blitz"
     case live = "Live"
@@ -181,6 +168,7 @@ struct OGSGameDataSnapshot: Sendable {
     let width: Int
     let height: Int
     let initialPlayer: StoneColor
+    let initialStones: [BoardPoint: StoneColor]
     let moves: [(Int, Int)]
     let rules: String?
     let komi: Double?
@@ -194,6 +182,12 @@ enum OGSGamePhase: String, Equatable, Sendable {
 }
 
 struct OGSGameSummary: Identifiable, Equatable, Sendable {
+    enum Result: String, Sendable {
+        case won = "Won"
+        case lost = "Lost"
+        case draw = "Draw"
+    }
+
     let id: Int
     let name: String
     let width: Int
@@ -201,17 +195,31 @@ struct OGSGameSummary: Identifiable, Equatable, Sendable {
     let blackUsername: String
     let whiteUsername: String
     let outcome: String?
+    var endedAt: Date?
+    var playerResult: Result?
 
     var boardLabel: String { "\(width)×\(height)" }
+    var isFinished: Bool { endedAt != nil || outcome?.isEmpty == false }
+    var resultLabel: String {
+        [playerResult?.rawValue, outcome].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
 }
 
 struct OGSPlayerProfile: Identifiable, Equatable, Sendable {
     let id: Int
     let username: String
     let ranking: Double?
-    let wins: Int
-    let losses: Int
+    let rating: Double?
+    let deviation: Double?
     let country: String?
+
+    var rankLabel: String? {
+        if let deviation, deviation >= 160 { return "Provisional" }
+        guard let ranking, ranking.isFinite else { return nil }
+        if ranking > 900 { return "\(Int(ranking - 1036))p" }
+        if ranking < -900 { return "Provisional" }
+        return ranking >= 30 ? "\(Int((ranking - 29).rounded(.down)))d" : "\(Int((30 - ranking).rounded(.up)))k"
+    }
 }
 
 enum OGSCommunityKind: String, CaseIterable, Identifiable, Sendable {

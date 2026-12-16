@@ -3,36 +3,59 @@ import Foundation
 extension OGSClient {
     // MARK: - Games, Spectate, SGF, Profile & Community
 
-    func fetchMyGames() async throws -> [OGSGameSummary] {
-        await syncCookiesFromWebKit()
-
-        var active: [OGSGameSummary] = []
-        if var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/me/games/"), resolvingAgainstBaseURL: false) {
-            comps.queryItems = [URLQueryItem(name: "ended__isnull", value: "true")]
-            if let url = comps.url {
-                var req = URLRequest(url: url)
-                applyAuthHeaders(to: &req)
-                if let (activeData, resp) = try? await session.data(for: req),
-                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
-                    active = parseGameListResponse(activeData)
-                }
+    func refreshHistoryAfterGame(_ gameId: Int) {
+        guard let playerID = currentUser?.id, recentlyFinishedGameIDs.insert(gameId).inserted else { return }
+        gameHistoryRevision += 1
+        gameHistoryRefreshTask?.cancel()
+        gameHistoryRefreshTask = Task { [weak self] in
+            // The game history and the new rating may be published after the realtime result.
+            do {
+                try await Task.sleep(for: .seconds(3))
+            } catch {
+                return
             }
+            guard let self, self.currentUser?.id == playerID else { return }
+            self.gameHistoryRevision += 1
         }
+    }
 
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/me/games/"))
+    func fetchMyGames() async throws -> [OGSGameSummary] {
+        guard let playerID = currentUser?.id else { throw OGSError.notConnected }
+        await syncCookiesFromWebKit()
+        async let active = fetchActiveGames(playerID: playerID)
+        async let recent = fetchGameHistory(playerID: playerID)
+        let finished = try await recent.games
+        let finishedIDs = Set(finished.map(\.id))
+        let live = (try? await active) ?? []
+        return live.filter { !finishedIDs.contains($0.id) } + finished
+    }
+
+    private func fetchActiveGames(playerID: Int) async throws -> [OGSGameSummary] {
+        let url = baseURL.appendingPathComponent("api/v1/me/games/").appending(queryItems: [
+            URLQueryItem(name: "ended__isnull", value: "true")
+        ])
+        return try await fetchGamePage(url: url, playerID: playerID).games
+    }
+
+    func fetchGameHistory(playerID: Int, page: Int = 1) async throws -> (games: [OGSGameSummary], hasMore: Bool) {
+        let url = baseURL.appendingPathComponent("api/v1/players/\(playerID)/game_history/").appending(queryItems: [
+            URLQueryItem(name: "ordering", value: "-ended"),
+            URLQueryItem(name: "page_size", value: "25"),
+            URLQueryItem(name: "page", value: String(page))
+        ])
+        return try await fetchGamePage(url: url, playerID: playerID)
+    }
+
+    private func fetchGamePage(url: URL, playerID: Int) async throws -> (games: [OGSGameSummary], hasMore: Bool) {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         applyAuthHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = json["results"] as? [[String: Any]] else {
             throw OGSError.invalidResponse
         }
-        let recent = parseGameListResponse(data)
-
-        var seen = Set<Int>()
-        var merged: [OGSGameSummary] = []
-        for game in active + recent where seen.insert(game.id).inserted {
-            merged.append(game)
-        }
-        return merged
+        return (parseGames(results, for: playerID), json["next"] is String)
     }
 
     func queryLiveGames() {
@@ -70,7 +93,10 @@ extension OGSClient {
     }
 
     func fetchPlayerProfile(id: Int) async throws -> OGSPlayerProfile {
-        var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/players/\(id)/"))
+        var request = URLRequest(
+            url: baseURL.appendingPathComponent("api/v1/players/\(id)/"),
+            cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10
+        )
         applyAuthHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
@@ -79,11 +105,12 @@ extension OGSClient {
         }
 
         let username = json["username"] as? String ?? "Player"
-        let ranking = json["ranking"] as? Double
-        let country = json["country"] as? String
-        let wins = json["wins"] as? Int ?? 0
-        let losses = json["losses"] as? Int ?? 0
-        return OGSPlayerProfile(id: id, username: username, ranking: ranking, wins: wins, losses: losses, country: country)
+        let overall = (json["ratings"] as? [String: Any])?["overall"] as? [String: Any]
+        return OGSPlayerProfile(
+            id: id, username: username, ranking: json["ranking"] as? Double,
+            rating: overall?["rating"] as? Double, deviation: overall?["deviation"] as? Double,
+            country: json["country"] as? String
+        )
     }
 
     func fetchCommunityItems(kind: OGSCommunityKind) async throws -> [OGSCommunityItem] {
@@ -296,22 +323,37 @@ extension OGSClient {
     }
 
 
-    func parseGameListResponse(_ data: Data) -> [OGSGameSummary] {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let results = json["results"] as? [[String: Any]] else {
-            return []
-        }
-        return results.prefix(25).compactMap { item in
+    func parseGames(_ games: [[String: Any]], for playerID: Int) -> [OGSGameSummary] {
+        games.compactMap { item in
             guard let id = item["id"] as? Int else { return nil }
-            let name = item["name"] as? String ?? "Game #\(id)"
-            let width = item["width"] as? Int ?? 19
-            let height = item["height"] as? Int ?? 19
             let players = item["players"] as? [String: Any]
-            let black = (players?["black"] as? [String: Any])?["username"] as? String ?? "Black"
-            let white = (players?["white"] as? [String: Any])?["username"] as? String ?? "White"
+            let black = players?["black"] as? [String: Any]
+            let white = players?["white"] as? [String: Any]
             let outcome = item["outcome"] as? String
-            return OGSGameSummary(id: id, name: name, width: width, height: height, blackUsername: black, whiteUsername: white, outcome: outcome)
+            let endedAt = (item["ended"] as? String).flatMap { value in
+                (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))
+                    ?? (try? Date.ISO8601FormatStyle().parse(value))
+            }
+            let playerIsBlack = (item["black"] as? Int ?? black?["id"] as? Int) == playerID
+            let playerIsWhite = (item["white"] as? Int ?? white?["id"] as? Int) == playerID
+            let result: OGSGameSummary.Result?
+            if (playerIsBlack || playerIsWhite), item["annulled"] as? Bool != true,
+               let blackLost = item["black_lost"] as? Bool, let whiteLost = item["white_lost"] as? Bool,
+               blackLost != whiteLost {
+                result = (playerIsBlack ? blackLost : whiteLost) ? .lost : .won
+            } else if (playerIsBlack || playerIsWhite), item["annulled"] as? Bool != true,
+                      ["draw", "tie", "jigo", "0"].contains(outcome?.lowercased() ?? "") {
+                result = .draw
+            } else {
+                result = nil
+            }
+            return OGSGameSummary(
+                id: id, name: item["name"] as? String ?? "Game #\(id)",
+                width: item["width"] as? Int ?? 19, height: item["height"] as? Int ?? 19,
+                blackUsername: black?["username"] as? String ?? "Black",
+                whiteUsername: white?["username"] as? String ?? "White",
+                outcome: outcome, endedAt: endedAt, playerResult: result
+            )
         }
     }
-
 }

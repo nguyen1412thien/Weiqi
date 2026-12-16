@@ -18,6 +18,11 @@ private enum OGSGamesSubTab: String, CaseIterable, Identifiable {
 }
 
 struct OGSConnectSheet: View {
+    private struct AccountRefresh: Equatable {
+        let playerID: Int?
+        let revision: Int
+    }
+
     @Bindable var client: OGSClient
     let configuration: MatchConfiguration
     @Environment(\.dismiss) private var dismiss
@@ -50,6 +55,9 @@ struct OGSConnectSheet: View {
 
     // Games & Community state
     @State private var myGames: [OGSGameSummary] = []
+    @State private var myGamesOwnerID: Int?
+    @State private var myGamesRequestID: UUID?
+    @State private var myGamesError: String?
     @State private var profile: OGSPlayerProfile?
     @State private var communityKind: OGSCommunityKind = .tournaments
     @State private var communityItems: [OGSCommunityItem] = []
@@ -141,15 +149,20 @@ struct OGSConnectSheet: View {
                 client.ensureConnected()
             }
         }
-        .onChange(of: client.activeGameId) { _, gameId in
-            if let gameId {
-                openMatchWindow(gameId: gameId)
-            }
+        .onChange(of: client.activeGameId, initial: true) { _, gameId in
+            guard let gameId else { return }
+            if let sourceID = client.activeGameSourceID, client.gameSessions[sourceID] != nil { return }
+            client.activeGameId = nil
+            client.activeGameSourceID = nil
+            openMatchWindow(gameId: gameId)
         }
         .task(id: client.currentUser?.id) {
             friends = []
             await client.refreshIncomingChallenge()
             try? await client.refreshFriendInvitations()
+        }
+        .task(id: AccountRefresh(playerID: client.currentUser?.id, revision: client.gameHistoryRevision)) {
+            await refreshProfile()
         }
         .onChange(of: client.connectionState) { _, state in
             if state == .connected {
@@ -163,7 +176,6 @@ struct OGSConnectSheet: View {
         matchConfig.id = UUID()
         matchConfig.gameMode = .onlineOGS
         matchConfig.ogsGameId = gameId
-        client.activeGameId = nil
         openWindow(id: "match", value: matchConfig)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(120))
@@ -200,15 +212,19 @@ struct OGSConnectSheet: View {
                             Text(user.username)
                                 .fontWeight(.semibold)
                                 .lineLimit(1)
-                            if let ranking = user.ranking {
-                                let r = Int(ranking.rounded())
-                                let rankText = r >= 30 ? "\(r - 29)d" : "\(max(1, 30 - r))k"
-                                Text(rankText)
+                            if let profile, profile.id == user.id, let rank = profile.rankLabel {
+                                Text(rank)
                                     .font(.caption2.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(Color.primary.opacity(0.08), in: Capsule())
+                            }
+                            if let profile, profile.id == user.id, let rating = profile.rating {
+                                Text(rating.formatted(.number.precision(.fractionLength(0))))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .help("Overall OGS rating")
                             }
                         }
                     }
@@ -750,10 +766,15 @@ struct OGSConnectSheet: View {
                 Spacer()
 
                 Button {
-                    Task {
-                        myGames = (try? await client.fetchMyGames()) ?? []
+                    if gamesSubTab == .myGames {
+                        Task {
+                            async let games: Void = refreshMyGames()
+                            await refreshProfile()
+                            await games
+                        }
+                    } else {
+                        client.queryLiveGames()
                     }
-                    client.queryLiveGames()
                 } label: {
                     Label("Refresh", systemImage: "arrow.clockwise")
                         .font(.caption.weight(.medium))
@@ -763,7 +784,13 @@ struct OGSConnectSheet: View {
                 .buttonBorderShape(.capsule)
             }
 
-            let displayedGames = gamesSubTab == .myGames ? myGames : client.liveGames
+            if gamesSubTab == .myGames, let myGamesError {
+                Text(myGamesError)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            let displayedGames = gamesSubTab == .liveSpectate ? client.liveGames
+                : (myGamesOwnerID == client.currentUser?.id ? myGames : [])
             if displayedGames.isEmpty {
                 Text(gamesSubTab == .myGames ? "No active or recent games." : "No live games loaded. Click Refresh.")
                     .font(.callout)
@@ -775,12 +802,10 @@ struct OGSConnectSheet: View {
                         ForEach(displayedGames) { game in
                             HStack(spacing: 8) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    let outcomeText = game.outcome?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                                    let isLive = outcomeText.isEmpty
                                     HStack(spacing: 6) {
                                         Text("\(game.blackUsername) vs \(game.whiteUsername)")
                                             .font(.callout.weight(.semibold))
-                                        if isLive {
+                                        if !game.isFinished {
                                             Text("Live")
                                                 .font(.caption2.weight(.semibold))
                                                 .foregroundStyle(.green)
@@ -789,9 +814,15 @@ struct OGSConnectSheet: View {
                                                 .background(Color.green.opacity(0.14), in: Capsule())
                                         }
                                     }
-                                    Text(isLive ? game.boardLabel : "\(game.boardLabel) · \(outcomeText)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                                    HStack {
+                                        Text(game.boardLabel)
+                                        if !game.resultLabel.isEmpty { Text(game.resultLabel) }
+                                        if let endedAt = game.endedAt {
+                                            Text(endedAt.formatted(date: .abbreviated, time: .omitted))
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button("SGF") {
@@ -819,11 +850,13 @@ struct OGSConnectSheet: View {
                 }
             }
         }
-        .task {
-            if myGames.isEmpty {
-                myGames = (try? await client.fetchMyGames()) ?? []
+        .task(id: AccountRefresh(playerID: client.currentUser?.id, revision: client.gameHistoryRevision)) {
+            await refreshMyGames()
+        }
+        .onChange(of: gamesSubTab, initial: true) { _, tab in
+            if tab == .liveSpectate {
+                client.queryLiveGames()
             }
-            client.queryLiveGames()
         }
     }
 
@@ -833,12 +866,14 @@ struct OGSConnectSheet: View {
     private func communityTabContent(user: OGSUser) -> some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                if let profile {
+                if let profile, profile.id == user.id {
                     HStack {
-                        Text("W: \(profile.wins) / L: \(profile.losses)")
-                            .font(.caption.weight(.semibold))
-                        if let ranking = profile.ranking {
-                            Text("· Rank \(Int(ranking))")
+                        if let rank = profile.rankLabel {
+                            Text(rank)
+                                .font(.caption.weight(.semibold))
+                        }
+                        if let rating = profile.rating {
+                            Text("Rating \(rating.formatted(.number.precision(.fractionLength(0))))")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -971,15 +1006,38 @@ struct OGSConnectSheet: View {
         .onAppear {
             client.connectLobbyChat()
         }
-        .task(id: user.id) {
-            if profile == nil {
-                profile = try? await client.fetchPlayerProfile(id: user.id)
-            }
-        }
         .task(id: communityKind) { await loadCommunityItems(for: communityKind) }
     }
 
     // MARK: - Helpers
+
+    private func refreshProfile() async {
+        guard let userID = client.currentUser?.id, userID > 0 else {
+            profile = nil
+            return
+        }
+        let revision = client.gameHistoryRevision
+        if let updated = try? await client.fetchPlayerProfile(id: userID),
+           !Task.isCancelled, client.currentUser?.id == userID, client.gameHistoryRevision == revision {
+            profile = updated
+        }
+    }
+
+    private func refreshMyGames() async {
+        let requestID = UUID()
+        myGamesRequestID = requestID
+        let userID = client.currentUser?.id
+        myGamesError = nil
+        do {
+            let games = try await client.fetchMyGames()
+            guard !Task.isCancelled, myGamesRequestID == requestID, client.currentUser?.id == userID else { return }
+            myGames = games
+            myGamesOwnerID = userID
+        } catch {
+            guard !Task.isCancelled, myGamesRequestID == requestID, client.currentUser?.id == userID else { return }
+            myGamesError = "Could not refresh your games."
+        }
+    }
 
     private func loadCommunityItems(for kind: OGSCommunityKind) async {
         isLoadingCommunity = true

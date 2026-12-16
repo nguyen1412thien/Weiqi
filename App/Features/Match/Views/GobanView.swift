@@ -8,6 +8,7 @@ struct GobanView: View {
     }
 
     @Bindable var store: MatchSessionStore
+    var scoreMarks: [BoardPoint: StoneColor] = [:]
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredPoint: BoardPoint?
     @State private var settledPlacementId: UUID?
@@ -101,6 +102,18 @@ struct GobanView: View {
                                 isLastMove: point == markedPoint,
                                 placementScale: point == activePlacement?.point ? placementScale : 1.0
                             )
+                        }
+
+                        for (point, color) in scoreMarks {
+                            let side = step * 0.34
+                            let rect = CGRect(
+                                x: origin.x + CGFloat(point.col) * step - side / 2,
+                                y: origin.y + CGFloat(point.row) * step - side / 2,
+                                width: side, height: side
+                            )
+                            let square = Path(roundedRect: rect, cornerRadius: side * 0.10)
+                            context.fill(square, with: .color(color == .black ? .black : .white))
+                            context.stroke(square, with: .color(color == .black ? .white.opacity(0.65) : .black.opacity(0.65)), lineWidth: 1)
                         }
 
                         if let hintPoint = store.coachHintPoint, displayedStones[hintPoint] == nil {

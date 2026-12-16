@@ -183,9 +183,9 @@ struct ChatMessage: Identifiable, Hashable, Sendable {
     let sender: StoneColor
     let senderName: String?
     let text: String
-    let timestamp: Date
+    let timestamp: Date?
 
-    init(id: UUID = UUID(), sender: StoneColor, senderName: String? = nil, text: String, timestamp: Date = Date()) {
+    init(id: UUID = UUID(), sender: StoneColor, senderName: String? = nil, text: String, timestamp: Date? = Date()) {
         self.id = id
         self.sender = sender
         self.senderName = senderName

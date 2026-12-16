@@ -129,7 +129,7 @@ extension OGSClient {
         try await acceptChallenge(id: challenge.id)
     }
 
-    func acceptChallenge(id: Int, invitation: OGSChallengeInvitation? = nil) async throws {
+    func acceptChallenge(id: Int, invitation: OGSChallengeInvitation? = nil, sourceID: UUID? = nil) async throws {
         lobbyError = nil
         await syncCookiesFromWebKit()
         if csrfToken == nil { await refreshUIConfig() }
@@ -156,7 +156,7 @@ extension OGSClient {
         removeHandledChallenge(id)
         let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         if let gameId = json?["game"] as? Int ?? invitation?.gameId {
-            activeGameId = gameId
+            announceGame(gameId, sourceID: sourceID)
         }
     }
 
@@ -193,7 +193,7 @@ extension OGSClient {
         return (try? JSONDecoder().decode(SearchResult.self, from: data).results) ?? []
     }
 
-    func challengePlayer(_ player: OGSUser, options: OGSChallengeOptions) async throws {
+    func challengePlayer(_ player: OGSUser, options: OGSChallengeOptions, sourceID: UUID? = nil) async throws {
         lobbyError = nil
         await syncCookiesFromWebKit()
         if csrfToken == nil { await refreshUIConfig() }
@@ -236,10 +236,10 @@ extension OGSClient {
             throw OGSError.serverError(http.statusCode)
         }
 
-        try registerCreatedChallenge(data, speed: options.speed)
+        try registerCreatedChallenge(data, speed: options.speed, sourceID: sourceID)
     }
 
-    func registerCreatedChallenge(_ data: Data, speed: OGSSpeedPreset) throws {
+    func registerCreatedChallenge(_ data: Data, speed: OGSSpeedPreset, sourceID: UUID? = nil) throws {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw OGSError.invalidResponse
         }
@@ -248,10 +248,11 @@ extension OGSClient {
             clearCreatedChallenge()
             createdChallengeId = challengeId
             pendingChallengeGameId = gameId
+            pendingChallengeSourceID = sourceID
             keepsChallengeAlive = speed != .correspondence
             watchCreatedChallenge()
         } else if let gameId {
-            activeGameId = gameId
+            announceGame(gameId, sourceID: sourceID)
         } else {
             throw OGSError.invalidResponse
         }
@@ -260,7 +261,9 @@ extension OGSClient {
     func watchCreatedChallenge() {
         guard connectionState == .connected, let challengeId = createdChallengeId,
               let gameId = pendingChallengeGameId else { return }
-        emit("game/connect", payload: ["game_id": gameId])
+        if !connectedSocketGameIds.contains(gameId) {
+            emit("game/connect", payload: ["game_id": gameId])
+        }
         challengeKeepaliveTask?.cancel()
         guard keepsChallengeAlive else { return }
         challengeKeepaliveTask = Task { [weak self] in
@@ -278,78 +281,74 @@ extension OGSClient {
     func clearCreatedChallenge() {
         challengeKeepaliveTask?.cancel()
         challengeKeepaliveTask = nil
-        if let gameId = pendingChallengeGameId, connectionState == .connected {
+        if let gameId = pendingChallengeGameId, connectionState == .connected,
+           !connectedSocketGameIds.contains(gameId) {
             emit("game/disconnect", payload: ["game_id": gameId])
         }
         createdChallengeId = nil
         pendingChallengeGameId = nil
+        pendingChallengeSourceID = nil
         keepsChallengeAlive = false
     }
 
     func openAcceptedChallenge(gameId: Int) {
         guard gameId == pendingChallengeGameId else { return }
+        let sourceID = pendingChallengeSourceID
         clearCreatedChallenge()
-        activeGameId = gameId
+        announceGame(gameId, sourceID: sourceID)
     }
 
-
-    var opponentId: Int? {
-        switch localPlayerColor {
-        case .black: whitePlayerId
-        case .white: blackPlayerId
-        case nil: nil
-        }
-    }
 
     func rematchName(for gameId: Int) -> String {
         "Weiqi Rematch #\(gameId)"
     }
 
-    func requestRematch(boardSize: BoardSize, ruleset: Ruleset, komi: Double) async {
-        let opponentName = (localPlayerColor == .black) ? (whitePlayerName ?? "Opponent") : (blackPlayerName ?? "Opponent")
-        guard let opponentId, let matchGameId else {
-            gameError = "Match or opponent not available for rematch."
+    func requestRematch(in game: OGSGameSession, boardSize: BoardSize, ruleset: Ruleset, komi: Double) async {
+        let opponentName = (game.localPlayerColor == .black) ? (game.whitePlayerName ?? "Opponent") : (game.blackPlayerName ?? "Opponent")
+        guard let opponentId = game.opponentId else {
+            game.gameError = "Match or opponent not available for rematch."
             return
         }
         let opponent = OGSUser(id: opponentId, username: opponentName, ranking: nil)
         var options = OGSChallengeOptions()
-        options.name = rematchName(for: matchGameId)
+        options.name = rematchName(for: game.gameId)
         options.boardSize = boardSize
         options.ruleset = ruleset == .chinese ? .chinese : .japanese
         options.komi = komi
         do {
-            try await challengePlayer(opponent, options: options)
-            rematchSent = true
+            try await challengePlayer(opponent, options: options, sourceID: game.id)
+            game.rematchSent = true
         } catch {
-            gameError = error.localizedDescription
+            game.gameError = error.localizedDescription
         }
     }
 
-    func acceptIncomingChallenge() async {
+    func acceptIncomingChallenge(in game: OGSGameSession? = nil) async {
         guard let invitation = incomingChallenge, !isRespondingToChallenge else { return }
         isRespondingToChallenge = true
         defer { isRespondingToChallenge = false }
-        gameError = nil
+        game?.gameError = nil
         lobbyError = nil
         do {
-            try await acceptChallenge(id: invitation.id, invitation: invitation)
+            try await acceptChallenge(id: invitation.id, invitation: invitation, sourceID: game?.id)
             deleteNotification(for: invitation)
         } catch OGSError.challengeUnavailable {
             deleteNotification(for: invitation)
-            gameError = OGSError.challengeUnavailable.localizedDescription
+            game?.gameError = OGSError.challengeUnavailable.localizedDescription
+            lobbyError = OGSError.challengeUnavailable.localizedDescription
         } catch {
-            gameError = error.localizedDescription
+            game?.gameError = error.localizedDescription
             lobbyError = error.localizedDescription
         }
     }
 
-    func declineIncomingChallenge() async {
+    func declineIncomingChallenge(in game: OGSGameSession? = nil) async {
         guard let invitation = incomingChallenge,
               let accountId = currentUser?.id,
               !isRespondingToChallenge else { return }
         isRespondingToChallenge = true
         defer { isRespondingToChallenge = false }
-        gameError = nil
+        game?.gameError = nil
         lobbyError = nil
 
         do {
@@ -365,7 +364,7 @@ extension OGSClient {
             guard currentUser?.id == accountId else { return }
             if http.statusCode == 404 {
                 removeUnavailableChallenge(invitation.id)
-                gameError = OGSError.challengeUnavailable.localizedDescription
+                game?.gameError = OGSError.challengeUnavailable.localizedDescription
             } else if (200..<300).contains(http.statusCode) {
                 removeHandledChallenge(invitation.id)
             } else {
@@ -375,8 +374,9 @@ extension OGSClient {
             deleteNotification(for: invitation)
         } catch {
             if currentUser?.id == accountId {
-                gameError = "Could not decline the challenge. \(error.localizedDescription)"
-                lobbyError = gameError
+                let message = "Could not decline the challenge. \(error.localizedDescription)"
+                game?.gameError = message
+                lobbyError = message
             }
         }
     }
@@ -414,11 +414,10 @@ extension OGSClient {
         let game = payload["game"] as? [String: Any]
         let gameId = payload["game_id"] as? Int ?? game?["id"] as? Int
         let name = game?["name"] as? String ?? payload["game_name"] as? String ?? payload["name"] as? String
-        let previousGameId = matchGameId
-        let isFromPreviousOpponent = gamePhase == .finished && senderId != nil && senderId == opponentId
-        let rematchGameId = previousGameId.flatMap { gameId in
-            isFromPreviousOpponent && name == rematchName(for: gameId) ? gameId : nil
+        let previousGames = gameSessions.values.filter {
+            $0.gamePhase == .finished && senderId != nil && $0.opponentId == senderId
         }
+        let rematchGameId = previousGames.first { name == rematchName(for: $0.gameId) }?.gameId
         incomingChallenge = OGSChallengeInvitation(
             id: id,
             notificationId: payload["id"] as? String,
@@ -429,14 +428,14 @@ extension OGSClient {
         incomingNotification = "Challenge received from \(senderName)"
 
         // Some OGS notifications include the game ID without the game name.
-        if name == nil, isFromPreviousOpponent, let gameId, let previousGameId {
+        if name == nil, let gameId, !previousGames.isEmpty {
             Task {
-                await verifyRematchName(challengeId: id, gameId: gameId, previousGameId: previousGameId)
+                await verifyRematchName(challengeId: id, gameId: gameId, previousGameIds: Set(previousGames.map(\.gameId)))
             }
         }
     }
 
-    func verifyRematchName(challengeId: Int, gameId: Int, previousGameId: Int) async {
+    func verifyRematchName(challengeId: Int, gameId: Int, previousGameIds: Set<Int>) async {
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/games/\(gameId)"))
         applyAuthHeaders(to: &request)
         guard let (data, response) = try? await session.data(for: request),
@@ -444,11 +443,11 @@ extension OGSClient {
               (200..<300).contains(http.statusCode),
               let game = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let name = game["name"] as? String ?? (game["gamedata"] as? [String: Any])?["name"] as? String,
-              name == rematchName(for: previousGameId),
-              matchGameId == previousGameId,
-              gamePhase == .finished,
-              incomingChallenge?.id == challengeId else { return }
-        incomingChallenge?.rematchGameId = previousGameId
+              incomingChallenge?.id == challengeId,
+              let previousGame = gameSessions.values.first(where: {
+                  previousGameIds.contains($0.gameId) && $0.gamePhase == .finished && name == rematchName(for: $0.gameId)
+              }) else { return }
+        incomingChallenge?.rematchGameId = previousGame.gameId
     }
 
 
