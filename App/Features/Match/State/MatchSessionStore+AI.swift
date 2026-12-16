@@ -93,6 +93,14 @@ extension MatchSessionStore {
 
     func coachHint(language: LearnLanguage) {
         guard (configuration.gameMode == .ai || configuration.gameMode == .onlineOGS), !isAIThinking else { return }
+        let localColor = configuration.gameMode == .onlineOGS
+            ? (ogsClient.localPlayerColor ?? configuration.playerColor)
+            : configuration.playerColor
+        guard currentTurn == localColor else {
+            let msg = language == .vi ? "Chưa đến lượt của bạn." : "It's not your turn yet."
+            appendCoachMessage(msg, language: language)
+            return
+        }
         let boardSize = configuration.boardSize.rawValue
 
         Task {
