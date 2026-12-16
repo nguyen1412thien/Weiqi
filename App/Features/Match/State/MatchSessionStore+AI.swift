@@ -151,6 +151,9 @@ extension MatchSessionStore {
 
     private func ensureCoachEngine() async throws -> KataGoEngine {
         if let existing = aiEngine {
+            if configuration.gameMode == .onlineOGS {
+                try await existing.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue)
+            }
             return existing
         }
         let engine = KataGoEngine()
@@ -160,9 +163,7 @@ extension MatchSessionStore {
             ruleset: configuration.ruleset,
             difficulty: .pro
         )
-        for move in moves {
-            try await engine.play(color: move.color, point: move.point, boardSize: configuration.boardSize.rawValue)
-        }
+        try await engine.syncBoard(moves: moves, boardSize: configuration.boardSize.rawValue)
         aiEngine = engine
         return engine
     }

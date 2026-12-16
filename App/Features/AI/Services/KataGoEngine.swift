@@ -194,6 +194,13 @@ actor KataGoEngine {
         }
     }
 
+    func syncBoard(moves: [MoveRecord], boardSize: Int) throws {
+        _ = try sendCommand("clear_board")
+        for move in moves {
+            try play(color: move.color, point: move.point, boardSize: boardSize)
+        }
+    }
+
     struct PositionAnalysis: Sendable {
         let blackWinrate: Double
         let blackLead: Double
