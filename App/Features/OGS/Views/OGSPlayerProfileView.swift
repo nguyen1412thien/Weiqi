@@ -108,7 +108,8 @@ struct OGSPlayerProfileView: View {
                     .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             }
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            if client.currentUser?.id != player.id {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                 Button {
                     dismiss()
                     onChallenge(player)
@@ -171,7 +172,8 @@ struct OGSPlayerProfileView: View {
                     Label("Block", systemImage: "nosign")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.bordered)
+                    .buttonStyle(.bordered)
+                }
             }
 
             if isShowingNoteEditor {
