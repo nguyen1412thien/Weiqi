@@ -3,6 +3,37 @@ import Foundation
 extension OGSClient {
     // MARK: - Matchmaking & Challenges
 
+    func friendlyHTTPError(statusCode: Int, data: Data) -> String {
+        let lang = UserDefaults.standard.string(forKey: "weiqi.app.language") ?? "en"
+        var message = ""
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let err = json["error"] as? String {
+            message = err
+        } else {
+            message = String(data: data, encoding: .utf8) ?? ""
+        }
+
+        let lower = message.lowercased()
+        if lower.contains("rank is too low") {
+            return AppL10n.t(
+                "Your rank is too low for this challenge.",
+                "Mức rank của bạn chưa đủ để nhận lời thách đấu này.",
+                lang: lang
+            )
+        }
+        if lower.contains("rank is too high") {
+            return AppL10n.t(
+                "Your rank is too high for this challenge.",
+                "Mức rank của bạn vượt quá giới hạn của lời thách đấu này.",
+                lang: lang
+            )
+        }
+        if !message.isEmpty {
+            return message
+        }
+        return AppL10n.t("Request failed (HTTP \(statusCode)).", "Yêu cầu thất bại (HTTP \(statusCode)).", lang: lang)
+    }
+
     func startQuickMatch(boardSize: BoardSize, speed: OGSSpeedPreset = .live, ruleset: OGSRuleset = .japanese) {
         guard connectionState == .connected else {
             ensureConnected()
@@ -69,8 +100,7 @@ extension OGSClient {
             throw OGSError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
-            let detail = String(data: data, encoding: .utf8) ?? ""
-            lobbyError = "HTTP \(http.statusCode): \(detail.prefix(120))"
+            lobbyError = friendlyHTTPError(statusCode: http.statusCode, data: data)
             throw OGSError.serverError(http.statusCode)
         }
 
@@ -119,8 +149,7 @@ extension OGSClient {
             throw OGSError.challengeUnavailable
         }
         guard (200..<300).contains(http.statusCode) else {
-            let detail = String(data: data, encoding: .utf8) ?? ""
-            lobbyError = "HTTP \(http.statusCode): \(detail.prefix(120))"
+            lobbyError = friendlyHTTPError(statusCode: http.statusCode, data: data)
             throw OGSError.serverError(http.statusCode)
         }
 
@@ -203,8 +232,7 @@ extension OGSClient {
             throw OGSError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
-            let detail = String(data: data, encoding: .utf8) ?? ""
-            lobbyError = "HTTP \(http.statusCode): \(detail.prefix(120))"
+            lobbyError = friendlyHTTPError(statusCode: http.statusCode, data: data)
             throw OGSError.serverError(http.statusCode)
         }
 
