@@ -92,11 +92,12 @@ extension MatchSessionStore {
     }
 
     func coachHint(language: LearnLanguage) {
-        guard configuration.gameMode == .ai, !isAIThinking, let engine = aiEngine else { return }
+        guard (configuration.gameMode == .ai || configuration.gameMode == .onlineOGS), !isAIThinking else { return }
         let boardSize = configuration.boardSize.rawValue
 
         Task {
             do {
+                let engine = try await ensureCoachEngine()
                 let analysis = try await engine.analyzePosition(boardSize: boardSize)
                 coachHintPoint = analysis.bestMove
                 let coord = analysis.bestMove?.coordinateLabel(boardSize: boardSize) ?? "Pass"
@@ -124,11 +125,12 @@ extension MatchSessionStore {
     }
 
     func coachEvaluate(language: LearnLanguage) {
-        guard configuration.gameMode == .ai, !isAIThinking, let engine = aiEngine else { return }
+        guard (configuration.gameMode == .ai || configuration.gameMode == .onlineOGS), !isAIThinking else { return }
         let boardSize = configuration.boardSize.rawValue
 
         Task {
             do {
+                let engine = try await ensureCoachEngine()
                 let analysis = try await engine.analyzePosition(boardSize: boardSize)
                 let blackPct = Int((analysis.blackWinrate * 100).rounded())
                 let whitePct = 100 - blackPct
@@ -145,6 +147,24 @@ extension MatchSessionStore {
                 appendCoachMessage(error.localizedDescription, language: language)
             }
         }
+    }
+
+    private func ensureCoachEngine() async throws -> KataGoEngine {
+        if let existing = aiEngine {
+            return existing
+        }
+        let engine = KataGoEngine()
+        try await engine.start(
+            boardSize: configuration.boardSize.rawValue,
+            komi: configuration.komi,
+            ruleset: configuration.ruleset,
+            difficulty: .pro
+        )
+        for move in moves {
+            try await engine.play(color: move.color, point: move.point, boardSize: configuration.boardSize.rawValue)
+        }
+        aiEngine = engine
+        return engine
     }
 
     func appendCoachMessage(_ text: String, language: LearnLanguage) {

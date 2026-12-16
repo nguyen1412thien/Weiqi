@@ -86,7 +86,7 @@ struct MatchInspectorView: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            if store.configuration.gameMode == .ai {
+            if store.configuration.gameMode == .ai || store.configuration.gameMode == .onlineOGS {
                 HStack(spacing: 8) {
                     if store.isAIThinking {
                         ProgressView()
@@ -428,7 +428,7 @@ struct MatchInspectorView: View {
                 }
             }
 
-            if store.configuration.gameMode == .ai {
+            if store.configuration.gameMode == .ai || store.configuration.gameMode == .onlineOGS {
                 HStack(spacing: 8) {
                     Button {
                         store.coachHint(language: coachLanguage)
