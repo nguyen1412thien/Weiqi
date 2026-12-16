@@ -207,43 +207,29 @@ actor KataGoEngine {
         let bestMove: BoardPoint?
     }
 
-    func analyzePosition(boardSize: Int) throws -> PositionAnalysis {
+    func analyzePosition(for color: StoneColor, boardSize: Int) throws -> PositionAnalysis {
+        let moveResult = try genmove(color: color, boardSize: boardSize)
+        let bestPoint: BoardPoint? = switch moveResult {
+        case .move(let pt): pt
+        case .pass, .resign: nil
+        }
+
         let raw = try sendCommand("kata-raw-nn 0")
+        if case .move = moveResult {
+            _ = try? sendCommand("undo")
+        } else if case .pass = moveResult {
+            _ = try? sendCommand("undo")
+        }
+
         var whiteWin = 0.5
         var whiteLead = 0.0
-        var policyValues: [Double] = []
-        var readingPolicy = false
 
         for line in raw.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("whiteWin ") {
                 whiteWin = Double(trimmed.dropFirst("whiteWin ".count)) ?? 0.5
-                readingPolicy = false
             } else if trimmed.hasPrefix("whiteLead ") {
                 whiteLead = Double(trimmed.dropFirst("whiteLead ".count)) ?? 0.0
-                readingPolicy = false
-            } else if trimmed == "policy" {
-                readingPolicy = true
-            } else if readingPolicy {
-                if trimmed.isEmpty || trimmed.contains(" ") == false && Double(trimmed) == nil {
-                    readingPolicy = false
-                } else {
-                    let nums = trimmed.split(separator: " ").compactMap { Double($0) }
-                    policyValues.append(contentsOf: nums)
-                }
-            }
-        }
-
-        var bestPoint: BoardPoint?
-        var bestProb = -1.0
-        let totalCells = boardSize * boardSize
-        if policyValues.count >= totalCells {
-            for idx in 0..<totalCells {
-                let prob = policyValues[idx]
-                if prob > bestProb {
-                    bestProb = prob
-                    bestPoint = BoardPoint(row: idx / boardSize, col: idx % boardSize)
-                }
             }
         }
 
