@@ -92,7 +92,7 @@ struct MatchInspectorView: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
-            if store.configuration.gameMode == .ai || store.configuration.gameMode == .onlineOGS {
+            if store.configuration.gameMode == .ai {
                 HStack(spacing: 8) {
                     if store.isAIThinking {
                         ProgressView()
