@@ -1,0 +1,144 @@
+import SwiftUI
+
+struct NewMatchSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openWindow) private var openWindow
+    @State private var draftConfig = MatchConfiguration()
+
+    private let komiOptions: [Double] = [0.5, 6.5, 7.5]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("New Match")
+                    .font(.title3.weight(.semibold))
+                Text("Choose board size and ruleset for the game.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Board Size")
+                    .font(.subheadline.weight(.medium))
+
+                HStack(spacing: 10) {
+                    ForEach(BoardSize.allCases) { size in
+                        Button {
+                            draftConfig.boardSize = size
+                        } label: {
+                            VStack(spacing: 4) {
+                                Text(size.label)
+                                    .font(.headline)
+                                Text(size.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(draftConfig.boardSize == size ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(draftConfig.boardSize == size ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Game Mode")
+                    .font(.subheadline.weight(.medium))
+
+                HStack(spacing: 10) {
+                    ForEach(GameMode.allCases) { mode in
+                        Button {
+                            draftConfig.gameMode = mode
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: mode.systemImage)
+                                    .font(.headline)
+                                Text(mode.rawValue)
+                                    .font(.subheadline.weight(.semibold))
+                                Text(mode.subtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(draftConfig.gameMode == mode ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(draftConfig.gameMode == mode ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Ruleset")
+                    Spacer()
+                    Picker("Ruleset", selection: $draftConfig.ruleset) {
+                        ForEach(Ruleset.allCases) { ruleset in
+                            Text(ruleset.rawValue).tag(ruleset)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .onChange(of: draftConfig.ruleset) { _, newValue in
+                        draftConfig.komi = newValue.defaultKomi
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+
+                Divider()
+                    .padding(.horizontal, 14)
+
+                HStack {
+                    Text("Komi")
+                    Spacer()
+                    Picker("Komi", selection: $draftConfig.komi) {
+                        ForEach(komiOptions, id: \.self) { value in
+                            Text(value.formatted(.number.precision(.fractionLength(1)))).tag(value)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.05))
+            )
+
+            HStack {
+                Spacer()
+                Button("Cancel") {
+                    dismiss()
+                }
+                .keyboardShortcut(.cancelAction)
+
+                Button("Start Match") {
+                    openWindow(id: "match", value: draftConfig)
+                    dismiss()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+    }
+}
