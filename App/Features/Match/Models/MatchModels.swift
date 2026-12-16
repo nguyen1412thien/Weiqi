@@ -79,9 +79,11 @@ enum Ruleset: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
     }
 }
 
-enum StoneColor: String, Sendable {
+enum StoneColor: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
     case black
     case white
+
+    var id: String { rawValue }
 
     var opposite: StoneColor {
         switch self {
@@ -163,8 +165,10 @@ struct MatchConfiguration: Equatable, Hashable, Codable, Sendable {
     var boardSize: BoardSize = .nine
     var ruleset: Ruleset = .japanese
     var komi: Double = 6.5
-    var gameMode: GameMode = .localTwoPlayer
+    var gameMode: GameMode = .ai
     var ogsGameId: Int? = nil
+    var aiDifficulty: AIDifficulty = .intermediate
+    var playerColor: StoneColor = .black
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable, Sendable {

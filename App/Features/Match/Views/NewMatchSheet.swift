@@ -1,9 +1,18 @@
 import SwiftUI
 
+private enum PlayAsChoice: String, CaseIterable, Identifiable {
+    case random = "Random"
+    case black = "Black"
+    case white = "White"
+
+    var id: String { rawValue }
+}
+
 struct NewMatchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
     @State private var draftConfig = MatchConfiguration()
+    @State private var playAsChoice: PlayAsChoice = .random
 
     private let komiOptions: [Double] = [0.5, 6.5, 7.5]
 
@@ -118,6 +127,42 @@ struct NewMatchSheet: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
+
+                    if draftConfig.gameMode == .ai {
+                        Divider()
+                            .padding(.horizontal, 14)
+
+                        HStack {
+                            Text("AI Strength")
+                            Spacer()
+                            Picker("AI Strength", selection: $draftConfig.aiDifficulty) {
+                                ForEach(AIDifficulty.allCases) { level in
+                                    Text("\(level.rawValue) (\(level.subtitle))").tag(level)
+                                }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+
+                        Divider()
+                            .padding(.horizontal, 14)
+
+                        HStack {
+                            Text("Play As")
+                            Spacer()
+                            Picker("Play As", selection: $playAsChoice) {
+                                ForEach(PlayAsChoice.allCases) { choice in
+                                    Text(choice.rawValue).tag(choice)
+                                }
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                    }
                 }
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -146,7 +191,18 @@ struct NewMatchSheet: View {
                         OGSClient.shared.pendingConfiguration = draftConfig
                         openWindow(id: "ogs-lobby")
                     } else {
-                        openWindow(id: "match", value: draftConfig)
+                        var finalConfig = draftConfig
+                        if finalConfig.gameMode == .ai {
+                            switch playAsChoice {
+                            case .random:
+                                finalConfig.playerColor = Bool.random() ? .black : .white
+                            case .black:
+                                finalConfig.playerColor = .black
+                            case .white:
+                                finalConfig.playerColor = .white
+                            }
+                        }
+                        openWindow(id: "match", value: finalConfig)
                     }
                     dismiss()
                 }

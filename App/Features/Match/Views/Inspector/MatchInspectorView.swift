@@ -81,6 +81,30 @@ struct MatchInspectorView: View {
                 .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
 
+            if store.configuration.gameMode == .ai {
+                HStack(spacing: 8) {
+                    if store.isAIThinking {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("KataGo is thinking…")
+                            .font(.caption.weight(.medium))
+                    } else {
+                        Image(systemName: "cpu")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                        Text("KataGo · \(store.configuration.aiDifficulty.rawValue)")
+                            .font(.caption.weight(.semibold))
+                    }
+                    Spacer()
+                    Text("You: \(store.configuration.playerColor.displayName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
             let onlineError = store.configuration.gameMode == .onlineOGS ? store.ogsClient.gameError : nil
             if let statusMessage = onlineError ?? store.statusMessage {
                 Text(statusMessage)
@@ -214,6 +238,12 @@ struct MatchInspectorView: View {
     }
 
     private func playerName(for color: StoneColor) -> String {
+        if store.configuration.gameMode == .ai {
+            if color == store.configuration.playerColor {
+                return "You"
+            }
+            return "KataGo (\(store.configuration.aiDifficulty.rawValue))"
+        }
         guard store.configuration.gameMode == .onlineOGS else { return color.displayName }
         let name = color == .black ? store.ogsClient.blackPlayerName : store.ogsClient.whitePlayerName
         return name ?? color.displayName

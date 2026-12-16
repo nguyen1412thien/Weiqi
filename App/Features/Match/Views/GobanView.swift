@@ -1,12 +1,21 @@
 import SwiftUI
 
 struct GobanView: View {
+    private struct StoneRemoval: Equatable {
+        let id = UUID()
+        let stones: [BoardPoint: StoneColor]
+        let startedAt = ContinuousClock.now
+    }
+
     @Bindable var store: MatchSessionStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredPoint: BoardPoint?
     @State private var settledPlacementId: UUID?
+    @State private var activeRemoval: StoneRemoval?
+    @State private var settledRemovalId: UUID?
 
     private let placementDuration: Duration = .milliseconds(320)
+    private let removalDuration: Duration = .milliseconds(220)
 
     var body: some View {
         GeometryReader { geometry in
@@ -30,11 +39,19 @@ struct GobanView: View {
                     )
                     .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 6)
 
-                TimelineView(.animation(paused: activePlacement == nil)) { _ in
+                let currentRemoval = activeRemoval.flatMap { removal in
+                    (!reduceMotion && settledRemovalId != removal.id) ? removal : nil
+                }
+
+                TimelineView(.animation(paused: activePlacement == nil && currentRemoval == nil)) { _ in
                     let placementScale = activePlacement.map { placement in
                         let progress = min(1, placement.startedAt.duration(to: .now) / placementDuration)
                         let remaining = 1 - progress
                         return 1 + 0.24 * remaining * remaining * cos(progress * .pi * 1.7)
+                    } ?? 1.0
+
+                    let removalProgress = currentRemoval.map { removal in
+                        min(1, removal.startedAt.duration(to: .now) / removalDuration)
                     } ?? 1.0
 
                     Canvas { context, _ in
@@ -55,6 +72,23 @@ struct GobanView: View {
                                 isLastMove: false,
                                 isPreview: true
                             )
+                        }
+
+                        if let currentRemoval, removalProgress < 1 {
+                            let scale = max(0.25, 1.0 - 0.65 * removalProgress)
+                            let opacity = max(0.0, 1.0 - removalProgress)
+                            for (point, color) in currentRemoval.stones where displayedStones[point] == nil {
+                                drawStone(
+                                    in: &context,
+                                    at: point,
+                                    color: color,
+                                    origin: origin,
+                                    step: step,
+                                    isLastMove: false,
+                                    placementScale: scale,
+                                    opacityOverride: opacity
+                                )
+                            }
                         }
 
                         for (point, color) in displayedStones {
@@ -93,6 +127,13 @@ struct GobanView: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .padding(20)
+        .onChange(of: store.displayedStones) { oldStones, newStones in
+            guard !reduceMotion else { return }
+            let removed = oldStones.filter { point, _ in newStones[point] == nil }
+            if !removed.isEmpty {
+                activeRemoval = StoneRemoval(stones: removed)
+            }
+        }
         .task(id: store.stonePlacement?.id) {
             guard let placement = store.stonePlacement else { return }
             do {
@@ -101,6 +142,16 @@ struct GobanView: View {
                 return
             }
             settledPlacementId = placement.id
+        }
+        .task(id: activeRemoval?.id) {
+            guard let removal = activeRemoval else { return }
+            do {
+                try await ContinuousClock().sleep(until: removal.startedAt.advanced(by: removalDuration))
+            } catch {
+                return
+            }
+            settledRemovalId = removal.id
+            activeRemoval = nil
         }
         .accessibilityLabel("Go board \(store.configuration.boardSize.label)")
     }
@@ -230,7 +281,8 @@ struct GobanView: View {
         step: CGFloat,
         isLastMove: Bool,
         isPreview: Bool = false,
-        placementScale: CGFloat = 1.0
+        placementScale: CGFloat = 1.0,
+        opacityOverride: Double? = nil
     ) {
         let diameter = step * 0.92 * placementScale
         let radius = diameter / 2
@@ -242,7 +294,7 @@ struct GobanView: View {
         let path = Path(ellipseIn: rect)
 
         var stoneContext = context
-        stoneContext.opacity = isPreview ? 0.38 : 1.0
+        stoneContext.opacity = opacityOverride ?? (isPreview ? 0.38 : 1.0)
 
         if !isPreview {
             let shadowRect = rect.offsetBy(dx: 0, dy: max(1, diameter * 0.04))

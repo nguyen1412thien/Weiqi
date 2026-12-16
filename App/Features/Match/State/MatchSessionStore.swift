@@ -27,10 +27,20 @@ final class MatchSessionStore {
     var isShowingScorePlaceholderAlert: Bool = false
     var isShowingResignConfirmation: Bool = false
     var statusMessage: String? = nil
-    private var viewingMoveIndex: Int? = nil
-    private(set) var stonePlacement: StonePlacement?
+    var isAIThinking: Bool = false
+    var viewingMoveIndex: Int? = nil
+    var stonePlacement: StonePlacement?
     let ogsClient = OGSClient.shared
+    var aiEngine: KataGoEngine?
+    var aiTask: Task<Void, Never>?
+    var startedAIConfigId: UUID?
     private var connectedOGSGameId: Int?
+    private var pendingOptimisticMove: (
+        previousStones: [BoardPoint: StoneColor],
+        previousTurn: StoneColor,
+        previousBlackCaptures: Int,
+        previousWhiteCaptures: Int
+    )?
     private var lastOGSSnapshotGameId: Int?
 
     init(configuration: MatchConfiguration = MatchConfiguration()) {
@@ -70,6 +80,9 @@ final class MatchSessionStore {
 
     var canLocalPlayerMove: Bool {
         guard !isReviewingHistory else { return false }
+        if configuration.gameMode == .ai {
+            return !isAIThinking && !isMatchFinished && currentTurn == configuration.playerColor
+        }
         guard configuration.gameMode == .onlineOGS else { return true }
         guard ogsClient.gamePhase == .play else { return false }
         if let myColor = ogsClient.localPlayerColor {
@@ -184,6 +197,7 @@ final class MatchSessionStore {
 
         ogsClient.onMoveReceived = { [weak self] col, row, moveNumber in
             guard let self else { return }
+            self.pendingOptimisticMove = nil
             if let moveNumber, moveNumber <= self.moves.count {
                 return
             }
@@ -203,6 +217,19 @@ final class MatchSessionStore {
             } else {
                 SoundManager.shared.playPass()
             }
+        }
+
+        ogsClient.onMoveRejected = { [weak self] in
+            guard let self, let pending = self.pendingOptimisticMove else { return }
+            self.pendingOptimisticMove = nil
+            self.stones = pending.previousStones
+            self.currentTurn = pending.previousTurn
+            self.blackCaptures = pending.previousBlackCaptures
+            self.whiteCaptures = pending.previousWhiteCaptures
+            if !self.moves.isEmpty {
+                self.moves.removeLast()
+            }
+            self.stonePlacement = nil
         }
 
         ogsClient.onUndoAccepted = { [weak self] _ in
@@ -230,7 +257,7 @@ final class MatchSessionStore {
     }
 
     @discardableResult
-    private func applyMoveLocally(col: Int, row: Int) -> Int {
+    func applyMoveLocally(col: Int, row: Int) -> Int {
         if col >= 0 && row >= 0 {
             let pt = BoardPoint(row: row, col: col)
             let mover = currentTurn
@@ -297,6 +324,33 @@ final class MatchSessionStore {
         return totalCaptured
     }
 
+    private func isSelfCapture(at point: BoardPoint, color: StoneColor) -> Bool {
+        let size = configuration.boardSize.rawValue
+        var simulated = stones
+        simulated[point] = color
+        let captured = removeCapturedOpponentGroups(in: &simulated, around: point, opponent: color.opposite)
+        if captured > 0 { return false }
+
+        let directions = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+        var visited: Set<BoardPoint> = [point]
+        var queue: [BoardPoint] = [point]
+        while let current = queue.popLast() {
+            for (dr, dc) in directions {
+                let next = BoardPoint(row: current.row + dr, col: current.col + dc)
+                guard next.row >= 0, next.row < size, next.col >= 0, next.col < size else { continue }
+                if let neighborColor = simulated[next] {
+                    if neighborColor == color && !visited.contains(next) {
+                        visited.insert(next)
+                        queue.append(next)
+                    }
+                } else {
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     var canUndo: Bool {
         !moves.isEmpty
     }
@@ -306,6 +360,7 @@ final class MatchSessionStore {
     }
 
     func startNewMatch(with config: MatchConfiguration) {
+        stopAI()
         configuration = config
         stones.removeAll()
         moves.removeAll()
@@ -318,6 +373,9 @@ final class MatchSessionStore {
         stonePlacement = nil
         statusMessage = nil
         isShowingNewMatchSheet = false
+        if config.gameMode == .ai {
+            startAIIfNeeded()
+        }
     }
 
     func changeBoardSize(_ size: BoardSize) {
@@ -361,6 +419,16 @@ final class MatchSessionStore {
                 ogsClient.connectToGame(gameId)
                 return
             }
+            if isSelfCapture(at: point, color: currentTurn) {
+                statusMessage = "Illegal move: self-capture (suicide) is not allowed."
+                return
+            }
+            pendingOptimisticMove = (
+                previousStones: stones,
+                previousTurn: currentTurn,
+                previousBlackCaptures: blackCaptures,
+                previousWhiteCaptures: whiteCaptures
+            )
             let captured = applyMoveLocally(col: point.col, row: point.row)
             stonePlacement = StonePlacement(point: point)
             SoundManager.shared.playStone()
@@ -372,14 +440,47 @@ final class MatchSessionStore {
             return
         }
 
+        if configuration.gameMode == .ai {
+            guard !isAIThinking, !isMatchFinished, currentTurn == configuration.playerColor else { return }
+            guard stones[point] == nil else { return }
+            if isSelfCapture(at: point, color: currentTurn) {
+                statusMessage = "Illegal move: self-capture (suicide) is not allowed."
+                return
+            }
+            let mover = currentTurn
+            let captured = applyMoveLocally(col: point.col, row: point.row)
+            stonePlacement = StonePlacement(point: point)
+            statusMessage = nil
+            SoundManager.shared.playStone()
+            if captured > 0 {
+                SoundManager.shared.playCapture(count: captured)
+            }
+            let boardSize = configuration.boardSize.rawValue
+            aiTask = Task { [weak self] in
+                guard let self, let engine = self.aiEngine else { return }
+                do {
+                    try await engine.play(color: mover, point: point, boardSize: boardSize)
+                    await self.requestAIMove()
+                } catch {
+                    self.isAIThinking = false
+                    self.statusMessage = error.localizedDescription
+                }
+            }
+            return
+        }
+
         guard stones[point] == nil else { return }
-        // TODO(Milestone 1): Replace UI-shell placement with WeiqiCore rule engine (captures, suicide, ko).
-        stones[point] = currentTurn
-        moves.append(MoveRecord(number: moves.count + 1, color: currentTurn, point: point))
+        if isSelfCapture(at: point, color: currentTurn) {
+            statusMessage = "Illegal move: self-capture (suicide) is not allowed."
+            return
+        }
+        let captured = applyMoveLocally(col: point.col, row: point.row)
         stonePlacement = StonePlacement(point: point)
-        currentTurn = currentTurn.opposite
         statusMessage = nil
         SoundManager.shared.playStone()
+        if captured > 0 {
+            SoundManager.shared.playCapture(count: captured)
+        }
     }
 
     func passTurn() {
@@ -392,6 +493,29 @@ final class MatchSessionStore {
             }
             ogsClient.sendPass(gameId: gameId)
             statusMessage = nil
+            return
+        }
+
+        if configuration.gameMode == .ai {
+            guard !isAIThinking, !isMatchFinished, currentTurn == configuration.playerColor else { return }
+            let mover = currentTurn
+            _ = applyMoveLocally(col: -1, row: -1)
+            SoundManager.shared.playPass()
+            if moves.count >= 2, moves.suffix(2).allSatisfy({ $0.point == nil }) {
+                statusMessage = "Both players passed — ready to score."
+                return
+            }
+            let boardSize = configuration.boardSize.rawValue
+            aiTask = Task { [weak self] in
+                guard let self, let engine = self.aiEngine else { return }
+                do {
+                    try await engine.play(color: mover, point: nil, boardSize: boardSize)
+                    await self.requestAIMove()
+                } catch {
+                    self.isAIThinking = false
+                    self.statusMessage = error.localizedDescription
+                }
+            }
             return
         }
 
@@ -417,12 +541,48 @@ final class MatchSessionStore {
             statusMessage = "Undo request sent to opponent."
             return
         }
-        guard let last = moves.popLast() else { return }
-        if let pt = last.point {
-            stones.removeValue(forKey: pt)
+        if configuration.gameMode == .ai {
+            aiTask?.cancel()
+            aiTask = nil
+            isAIThinking = false
+            let undoCount = (currentTurn == configuration.playerColor && moves.count >= 2) ? 2 : 1
+            let actualCount = min(undoCount, moves.count)
+            guard actualCount > 0 else { return }
+            moves.removeLast(actualCount)
+            rebuildBoardFromMoves()
+            statusMessage = nil
+            if let engine = aiEngine {
+                let needsAIMove = (currentTurn != configuration.playerColor)
+                aiTask = Task { [weak self] in
+                    try? await engine.undo(count: actualCount)
+                    guard let self, !Task.isCancelled else { return }
+                    if needsAIMove {
+                        await self.requestAIMove()
+                    }
+                }
+            }
+            return
         }
-        currentTurn = last.color
+        guard !moves.isEmpty else { return }
+        moves.removeLast()
+        rebuildBoardFromMoves()
         statusMessage = nil
+    }
+
+    private func rebuildBoardFromMoves() {
+        let history = moves
+        stones.removeAll()
+        moves.removeAll()
+        blackCaptures = 0
+        whiteCaptures = 0
+        currentTurn = .black
+        for record in history {
+            if let pt = record.point {
+                _ = applyMoveLocally(col: pt.col, row: pt.row)
+            } else {
+                _ = applyMoveLocally(col: -1, row: -1)
+            }
+        }
     }
 
     func acceptOGSUndo() {

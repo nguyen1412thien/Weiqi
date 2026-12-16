@@ -96,14 +96,20 @@ struct MatchWindowView: View {
         .task(id: store.configuration.ogsGameId) {
             store.connectToOGSIfNeeded()
         }
+        .task(id: store.configuration.id) {
+            store.startAIIfNeeded()
+        }
         .onChange(of: store.ogsClient.activeGameId) { _, newGameId in
             if store.configuration.gameMode == .onlineOGS, let newGameId, newGameId != store.configuration.ogsGameId {
                 store.switchToOGSGame(newGameId)
             }
         }
         .onDisappear {
+            store.stopAI()
             if store.configuration.gameMode == .onlineOGS {
                 openWindow(id: "ogs-lobby")
+            } else {
+                openWindow(id: "new-match")
             }
         }
     }
