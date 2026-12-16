@@ -57,6 +57,8 @@ extension MatchSessionStore {
         let aiColor = configuration.playerColor.opposite
         let size = configuration.boardSize.rawValue
         do {
+            try? await Task.sleep(for: .milliseconds(550))
+            guard !Task.isCancelled else { return }
             let result = try await engine.genmove(color: aiColor, boardSize: size)
             guard !Task.isCancelled else { return }
             isAIThinking = false
@@ -87,5 +89,72 @@ extension MatchSessionStore {
             isAIThinking = false
             statusMessage = error.localizedDescription
         }
+    }
+
+    func coachHint(language: LearnLanguage) {
+        guard configuration.gameMode == .ai, !isAIThinking, let engine = aiEngine else { return }
+        let boardSize = configuration.boardSize.rawValue
+
+        Task {
+            do {
+                let analysis = try await engine.analyzePosition(boardSize: boardSize)
+                coachHintPoint = analysis.bestMove
+                let coord = analysis.bestMove?.coordinateLabel(boardSize: boardSize) ?? "Pass"
+                let blackPct = Int((analysis.blackWinrate * 100).rounded())
+                let playerPct = configuration.playerColor == .black ? blackPct : (100 - blackPct)
+                let zone: String = {
+                    guard let pt = analysis.bestMove else { return "passing" }
+                    let edgeDist = min(pt.row, pt.col, boardSize - 1 - pt.row, boardSize - 1 - pt.col)
+                    if edgeDist <= 3 && (pt.row <= 3 || pt.row >= boardSize - 4) && (pt.col <= 3 || pt.col >= boardSize - 4) {
+                        return "securing/contesting the corner"
+                    } else if edgeDist <= 3 {
+                        return "expanding along the side"
+                    } else {
+                        return "influencing the center"
+                    }
+                }()
+                let text = language == .vi
+                    ? "Gợi ý nước đi: Đánh tại \(coord) để \(zone == "securing/contesting the corner" ? "giữ/tranh góc" : zone == "expanding along the side" ? "mở rộng biên" : "phát triển trung tâm") (tỷ lệ thắng dự kiến: \(playerPct)%)."
+                    : "Move Hint: Play at \(coord) — strong tactical choice for \(zone) (estimated winrate: \(playerPct)%)."
+                appendCoachMessage(text, language: language)
+            } catch {
+                appendCoachMessage(error.localizedDescription, language: language)
+            }
+        }
+    }
+
+    func coachEvaluate(language: LearnLanguage) {
+        guard configuration.gameMode == .ai, !isAIThinking, let engine = aiEngine else { return }
+        let boardSize = configuration.boardSize.rawValue
+
+        Task {
+            do {
+                let analysis = try await engine.analyzePosition(boardSize: boardSize)
+                let blackPct = Int((analysis.blackWinrate * 100).rounded())
+                let whitePct = 100 - blackPct
+                let lead = abs(analysis.blackLead)
+                let leaderEN = analysis.blackLead >= 0 ? "Black" : "White"
+                let leaderVI = analysis.blackLead >= 0 ? "Đen" : "Trắng"
+                let leadStr = String(format: "%.1f", lead)
+
+                let text = language == .vi
+                    ? "Đánh giá thế cờ: \(leaderVI) đang dẫn khoảng \(leadStr) điểm (Đen \(blackPct)% · Trắng \(whitePct)%)."
+                    : "Position Evaluation: \(leaderEN) is ahead by ~\(leadStr) pts (Black \(blackPct)% · White \(whitePct)%)."
+                appendCoachMessage(text, language: language)
+            } catch {
+                appendCoachMessage(error.localizedDescription, language: language)
+            }
+        }
+    }
+
+    func appendCoachMessage(_ text: String, language: LearnLanguage) {
+        let sender = language == .vi ? "HLV" : "Coach"
+        chatMessages.append(
+            ChatMessage(
+                sender: configuration.playerColor.opposite,
+                senderName: sender,
+                text: text
+            )
+        )
     }
 }

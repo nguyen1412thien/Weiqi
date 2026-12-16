@@ -30,6 +30,7 @@ final class MatchSessionStore {
     var isAIThinking: Bool = false
     var viewingMoveIndex: Int? = nil
     var stonePlacement: StonePlacement?
+    var coachHintPoint: BoardPoint?
     let ogsClient = OGSClient.shared
     var aiEngine: KataGoEngine?
     var aiTask: Task<Void, Never>?

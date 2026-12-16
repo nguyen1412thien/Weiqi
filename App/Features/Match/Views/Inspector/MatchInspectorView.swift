@@ -3,6 +3,7 @@ import SwiftUI
 struct MatchInspectorView: View {
     @Bindable var store: MatchSessionStore
     @State private var draftMessage: String = ""
+    @State private var coachLanguage: LearnLanguage = .en
     @Namespace private var tabNamespace
 
     var body: some View {
@@ -16,7 +17,10 @@ struct MatchInspectorView: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            Text(tab.rawValue)
+                            let tabTitle = (tab == .chat && store.configuration.gameMode == .ai)
+                                ? (coachLanguage == .vi ? "HLV" : "Coach")
+                                : tab.rawValue
+                            Text(tabTitle)
                                 .font(.subheadline.weight(isSelected ? .semibold : .medium))
                             if tab == .chat, store.hasUnreadChat {
                                 Circle()
@@ -423,8 +427,43 @@ struct MatchInspectorView: View {
                 }
             }
 
+            if store.configuration.gameMode == .ai {
+                HStack(spacing: 8) {
+                    Button {
+                        store.coachHint(language: coachLanguage)
+                    } label: {
+                        Label("Hint", systemImage: "lightbulb")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isAIThinking)
+
+                    Button {
+                        store.coachEvaluate(language: coachLanguage)
+                    } label: {
+                        Label("Evaluate", systemImage: "chart.bar.xaxis")
+                            .font(.caption.weight(.medium))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .glassEffect(.regular.interactive(), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(store.isAIThinking)
+
+                    Spacer()
+                }
+            }
+
             HStack(spacing: 8) {
-                TextField("Message…", text: $draftMessage)
+                TextField(
+                    store.configuration.gameMode == .ai
+                        ? (coachLanguage == .vi ? "Hỏi HLV…" : "Ask Coach…")
+                        : "Message…",
+                    text: $draftMessage
+                )
                     .textFieldStyle(.plain)
                     .font(.callout)
                     .onSubmit(submitChat)

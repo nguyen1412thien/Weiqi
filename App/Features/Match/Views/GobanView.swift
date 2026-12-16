@@ -102,6 +102,14 @@ struct GobanView: View {
                                 placementScale: point == activePlacement?.point ? placementScale : 1.0
                             )
                         }
+
+                        if let hintPoint = store.coachHintPoint, displayedStones[hintPoint] == nil {
+                            let center = CGPoint(x: origin.x + CGFloat(hintPoint.col) * step, y: origin.y + CGFloat(hintPoint.row) * step)
+                            let radius = step * 0.42
+                            let ring = Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+                            context.fill(ring, with: .color(Color.white.opacity(0.22)))
+                            context.stroke(ring, with: .color(Color.white.opacity(0.95)), lineWidth: 2.5)
+                        }
                     }
                 }
                 .contentShape(Rectangle())
