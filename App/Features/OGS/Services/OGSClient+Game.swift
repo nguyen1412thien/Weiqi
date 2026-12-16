@@ -126,9 +126,11 @@ extension OGSClient {
         emitWithAck("game/move", payload: gamePayload(gameId: gameId, extra: ["move": sgfMove])) { [weak self] ack in
             guard let self else { return }
             if let errorStr = ack as? String, !errorStr.isEmpty {
-                self.gameError = errorStr
+                self.gameError = self.friendlyGameError(errorStr)
+                self.onMoveRejected?()
             } else if let dict = ack as? [String: Any], let err = dict["error"] as? String, !err.isEmpty {
-                self.gameError = err
+                self.gameError = self.friendlyGameError(err)
+                self.onMoveRejected?()
             }
         }
     }
@@ -291,7 +293,8 @@ extension OGSClient {
         }
         guard gameId != nil, gameId == matchGameId else { return }
         if eventName.hasSuffix("/error"), let message = payloadObject as? String {
-            gameError = message
+            gameError = friendlyGameError(message)
+            onMoveRejected?()
             return
         }
         if eventName.hasSuffix("/phase"), let phase = payloadObject as? String, let next = OGSGamePhase(rawValue: phase) {
@@ -363,6 +366,20 @@ extension OGSClient {
                 idx += 2
             }
         }
+    }
+
+    func friendlyGameError(_ raw: String) -> String {
+        let lower = raw.lowercased()
+        if lower.contains("illegal_self_capture") || lower.contains("suicide") {
+            return "Illegal move: self-capture (suicide) is not allowed."
+        }
+        if lower.contains("illegal_ko") || lower.contains("ko violation") {
+            return "Illegal move: Ko rule violation."
+        }
+        if lower.contains("not your turn") {
+            return "Not your turn."
+        }
+        return raw
     }
 
     func parseClock(_ payload: [String: Any]) {

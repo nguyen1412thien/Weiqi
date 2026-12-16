@@ -46,6 +46,7 @@ final class OGSClient {
 
     var onGameData: ((_ snapshot: OGSGameDataSnapshot) -> Void)?
     var onMoveReceived: ((_ col: Int, _ row: Int, _ number: Int?) -> Void)?
+    var onMoveRejected: (() -> Void)?
     var onChatReceived: ((_ username: String, _ text: String) -> Void)?
     var onUndoAccepted: ((_ moveNumber: Int) -> Void)?
 
