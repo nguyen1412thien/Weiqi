@@ -156,8 +156,24 @@ struct OGSConnectSheet: View {
                 Task { await client.refreshIncomingChallenge() }
             }
         }
-        .popover(item: $profilePlayer) { player in
-            OGSPlayerProfileView(client: client, player: player, onChallenge: prepareChallenge)
+        .overlay {
+            if let player = profilePlayer {
+                ZStack {
+                    Color.black.opacity(0.35)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            profilePlayer = nil
+                        }
+
+                    OGSPlayerProfileView(client: client, player: player, onChallenge: prepareChallenge)
+                        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                        )
+                        .shadow(color: .black.opacity(0.35), radius: 20, x: 0, y: 10)
+                }
+            }
         }
     }
 
