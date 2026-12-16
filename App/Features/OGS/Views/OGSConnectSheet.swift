@@ -156,9 +156,8 @@ struct OGSConnectSheet: View {
                 Task { await client.refreshIncomingChallenge() }
             }
         }
-        .sheet(item: $profilePlayer) { player in
+        .popover(item: $profilePlayer) { player in
             OGSPlayerProfileView(client: client, player: player, onChallenge: prepareChallenge)
-                .presentationSizing(.fitted)
         }
     }
 

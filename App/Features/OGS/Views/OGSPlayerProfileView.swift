@@ -34,7 +34,7 @@ struct OGSPlayerProfileView: View {
             }
         }
         .padding(20)
-        .frame(width: 420, height: 350)
+        .frame(width: 380)
         .presentationSizing(.fitted)
         .presentationBackground(Color(nsColor: .windowBackgroundColor))
         .task {
