@@ -193,14 +193,29 @@ struct OGSConnectSheet: View {
 
             if let user = client.currentUser {
                 HStack(spacing: 10) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(statusColor)
-                            .frame(width: 7, height: 7)
-                        Text(user.username)
-                            .fontWeight(.semibold)
-                            .lineLimit(1)
+                    Button {
+                        profilePlayer = user
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(statusColor)
+                                .frame(width: 7, height: 7)
+                            Text(user.username)
+                                .fontWeight(.semibold)
+                                .lineLimit(1)
+                            if let ranking = user.ranking {
+                                let r = Int(ranking.rounded())
+                                let rankText = r >= 30 ? "\(r - 29)d" : "\(max(1, 30 - r))k"
+                                Text(rankText)
+                                    .font(.caption2.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.primary.opacity(0.08), in: Capsule())
+                            }
+                        }
                     }
+                    .buttonStyle(.plain)
 
                     Divider()
                         .frame(height: 12)
