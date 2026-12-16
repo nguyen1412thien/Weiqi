@@ -46,5 +46,11 @@ struct WeiqiApp: App {
         Settings {
             SettingsView()
         }
+
+        Window("Learn Go", id: "learn") {
+            LearnWindowView()
+        }
+        .defaultSize(width: 1120, height: 740)
+        .windowToolbarStyle(.unified)
     }
 }

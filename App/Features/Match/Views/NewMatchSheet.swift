@@ -180,6 +180,13 @@ struct NewMatchSheet: View {
             }
 
             HStack {
+                Button {
+                    openWindow(id: "learn")
+                    dismiss()
+                } label: {
+                    Label("Learn Go", systemImage: "graduationcap")
+                }
+
                 Spacer()
                 Button("Cancel") {
                     dismiss()

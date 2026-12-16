@@ -33,6 +33,11 @@ struct WeiqiCommands: Commands {
             }
             .keyboardShortcut("n", modifiers: .command)
 
+            Button("Learn Go…") {
+                openWindow(id: "learn")
+            }
+            .keyboardShortcut("l", modifiers: [.command, .shift])
+
             Button("Open SGF…") {}
                 .keyboardShortcut("o", modifiers: .command)
                 .disabled(true)
