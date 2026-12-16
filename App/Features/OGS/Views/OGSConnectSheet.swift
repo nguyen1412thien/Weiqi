@@ -158,6 +158,7 @@ struct OGSConnectSheet: View {
         }
         .sheet(item: $profilePlayer) { player in
             OGSPlayerProfileView(client: client, player: player, onChallenge: prepareChallenge)
+                .presentationSizing(.fitted)
         }
     }
 

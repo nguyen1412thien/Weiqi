@@ -199,5 +199,6 @@ struct OGSPlayerProfileView: View {
             }
 
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
