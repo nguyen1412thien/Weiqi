@@ -6,22 +6,22 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section("General") {
-                Picker("App Language", selection: $appLanguage) {
+            Section(AppL10n.t("General", "Chung", lang: appLanguage)) {
+                Picker(AppL10n.t("App Language", "Ngôn ngữ ứng dụng", lang: appLanguage), selection: $appLanguage) {
                     Text("English").tag("en")
                     Text("Tiếng Việt").tag("vi")
                 }
             }
 
-            Section("Sound") {
-                Toggle("Enable Sound Effects", isOn: Binding(
+            Section(AppL10n.t("Sound", "Âm thanh", lang: appLanguage)) {
+                Toggle(AppL10n.t("Enable Sound Effects", "Bật hiệu ứng âm thanh", lang: appLanguage), isOn: Binding(
                     get: { !soundManager.isMuted },
                     set: { soundManager.isMuted = !$0 }
                 ))
 
-                LabeledContent("Stone Sound") {
+                LabeledContent(AppL10n.t("Stone Sound", "Âm thanh đặt quân", lang: appLanguage)) {
                     HStack(spacing: 8) {
-                        Picker("Stone Sound", selection: $soundManager.selectedStoneSound) {
+                        Picker(AppL10n.t("Stone Sound", "Âm thanh đặt quân", lang: appLanguage), selection: $soundManager.selectedStoneSound) {
                             ForEach(StoneSoundOption.allCases) { option in
                                 Text(option.displayName).tag(option)
                             }
@@ -32,7 +32,7 @@ struct SettingsView: View {
                             soundManager.previewStoneSound(newValue)
                         }
 
-                        Button("Preview") {
+                        Button(AppL10n.t("Preview", "Nghe thử", lang: appLanguage)) {
                             soundManager.previewStoneSound(soundManager.selectedStoneSound)
                         }
                     }

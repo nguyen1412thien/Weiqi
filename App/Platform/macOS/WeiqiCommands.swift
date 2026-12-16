@@ -14,6 +14,7 @@ extension FocusedValues {
 struct WeiqiCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.matchSession) private var session
+    @AppStorage("weiqi.app.language") private var appLanguage: String = "en"
     private var showsPlayerControls: Bool { session?.showsPlayerControls ?? false }
 
     var body: some Commands {
@@ -28,12 +29,12 @@ struct WeiqiCommands: Commands {
         }
 
         CommandMenu("Game") {
-            Button("New Match…") {
+            Button(AppL10n.t("New Match…", "Ván đấu mới…", lang: appLanguage)) {
                 openWindow(id: "new-match")
             }
             .keyboardShortcut("n", modifiers: .command)
 
-            Button("Learn Go…") {
+            Button(AppL10n.t("Learn Go…", "Học Cờ Vây…", lang: appLanguage)) {
                 openWindow(id: "learn")
             }
             .keyboardShortcut("l", modifiers: [.command, .shift])

@@ -11,6 +11,7 @@ private enum PlayAsChoice: String, CaseIterable, Identifiable {
 struct NewMatchSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("weiqi.app.language") private var appLanguage: String = "en"
     @State private var draftConfig = MatchConfiguration()
     @State private var playAsChoice: PlayAsChoice = .random
 
@@ -19,15 +20,15 @@ struct NewMatchSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("New Match")
+                Text(AppL10n.t("New Match", "Ván đấu mới", lang: appLanguage))
                     .font(.title3.weight(.semibold))
-                Text("Choose game mode and board settings.")
+                Text(AppL10n.t("Choose game mode and board settings.", "Chọn chế độ chơi và thiết lập bàn cờ.", lang: appLanguage))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Game Mode")
+                Text(AppL10n.t("Game Mode", "Chế độ chơi", lang: appLanguage))
                     .font(.subheadline.weight(.medium))
 
                 HStack(spacing: 10) {
@@ -62,7 +63,7 @@ struct NewMatchSheet: View {
 
             if draftConfig.gameMode != .onlineOGS {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Board Size")
+                    Text(AppL10n.t("Board Size", "Kích thước bàn cờ", lang: appLanguage))
                         .font(.subheadline.weight(.medium))
 
                     HStack(spacing: 10) {
@@ -184,16 +185,18 @@ struct NewMatchSheet: View {
                     openWindow(id: "learn")
                     dismiss()
                 } label: {
-                    Label("Learn Go", systemImage: "graduationcap")
+                    Label(AppL10n.t("Learn Go", "Học Cờ Vây", lang: appLanguage), systemImage: "graduationcap")
                 }
 
                 Spacer()
-                Button("Cancel") {
+                Button(AppL10n.t("Cancel", "Huỷ", lang: appLanguage)) {
                     dismiss()
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button(draftConfig.gameMode == .onlineOGS ? "Open OGS Lobby" : "Start Match") {
+                Button(draftConfig.gameMode == .onlineOGS
+                    ? AppL10n.t("Open OGS Lobby", "Mở sảnh OGS", lang: appLanguage)
+                    : AppL10n.t("Start Match", "Bắt đầu", lang: appLanguage)) {
                     if draftConfig.gameMode == .onlineOGS {
                         OGSClient.shared.pendingConfiguration = draftConfig
                         openWindow(id: "ogs-lobby")

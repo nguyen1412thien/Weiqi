@@ -18,9 +18,15 @@ struct MatchInspectorView: View {
                         }
                     } label: {
                         HStack(spacing: 5) {
-                            let tabTitle = (tab == .chat && store.configuration.gameMode == .ai)
-                                ? (coachLanguage == .vi ? "HLV" : "Coach")
-                                : tab.rawValue
+                            let tabTitle: String = {
+                                if tab == .chat {
+                                    if store.configuration.gameMode == .ai {
+                                        return coachLanguage == .vi ? "HLV" : "Coach"
+                                    }
+                                    return AppL10n.t("Chat", "Trò chuyện", lang: appLanguage)
+                                }
+                                return AppL10n.t("Match", "Trận đấu", lang: appLanguage)
+                            }()
                             Text(tabTitle)
                                 .font(.subheadline.weight(isSelected ? .semibold : .medium))
                             if tab == .chat, store.hasUnreadChat {
@@ -433,7 +439,7 @@ struct MatchInspectorView: View {
                     Button {
                         store.coachHint(language: coachLanguage)
                     } label: {
-                        Label("Hint", systemImage: "lightbulb")
+                        Label(AppL10n.t("Hint", "Gợi ý", lang: appLanguage), systemImage: "lightbulb")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
@@ -445,7 +451,7 @@ struct MatchInspectorView: View {
                     Button {
                         store.coachEvaluate(language: coachLanguage)
                     } label: {
-                        Label("Evaluate", systemImage: "chart.bar.xaxis")
+                        Label(AppL10n.t("Evaluate", "Đánh giá thế cờ", lang: appLanguage), systemImage: "chart.bar.xaxis")
                             .font(.caption.weight(.medium))
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
