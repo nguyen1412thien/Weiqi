@@ -43,6 +43,15 @@ struct WeiqiApp: App {
         }
         .defaultSize(width: 490, height: 560)
 
+        WindowGroup(id: "ogs-profile", for: OGSUser.self) { $player in
+            if let player {
+                OGSPlayerProfileView(client: OGSClient.shared, player: player) { _ in }
+                    .navigationTitle(player.username)
+            }
+        }
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+
         Settings {
             SettingsView()
         }

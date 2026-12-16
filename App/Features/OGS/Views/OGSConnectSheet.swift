@@ -156,25 +156,6 @@ struct OGSConnectSheet: View {
                 Task { await client.refreshIncomingChallenge() }
             }
         }
-        .overlay {
-            if let player = profilePlayer {
-                ZStack {
-                    Color.black.opacity(0.35)
-                        .ignoresSafeArea()
-                        .onTapGesture {
-                            profilePlayer = nil
-                        }
-
-                    OGSPlayerProfileView(client: client, player: player, onChallenge: prepareChallenge)
-                        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
-                        )
-                        .shadow(color: .black.opacity(0.35), radius: 20, x: 0, y: 10)
-                }
-            }
-        }
     }
 
     private func openMatchWindow(gameId: Int) {
@@ -210,7 +191,7 @@ struct OGSConnectSheet: View {
             if let user = client.currentUser {
                 HStack(spacing: 10) {
                     Button {
-                        profilePlayer = user
+                        openWindow(id: "ogs-profile", value: user)
                     } label: {
                         HStack(spacing: 6) {
                             Circle()
@@ -1055,7 +1036,7 @@ struct OGSConnectSheet: View {
                             HStack {
                                 Label(friend.username, systemImage: "person.crop.circle")
                                 Spacer()
-                                Button("Profile") { profilePlayer = friend }
+                                Button("Profile") { openWindow(id: "ogs-profile", value: friend) }
                                 Button("Message") { openWindow(id: "ogs-private-chat", value: friend) }
                             }
                             .controlSize(.small)
