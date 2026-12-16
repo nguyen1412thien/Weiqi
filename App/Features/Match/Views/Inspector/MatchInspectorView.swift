@@ -561,15 +561,16 @@ struct MatchInspectorView: View {
         guard store.configuration.gameMode == .onlineOGS, let clock = store.ogsClient.clockState else {
             return defaultText
         }
-        let baseSeconds = color == .black ? clock.blackTimeLeft : clock.whiteTimeLeft
+        let rawBaseSeconds = color == .black ? clock.blackTimeLeft : clock.whiteTimeLeft
+        let periods = color == .black ? clock.blackPeriodsLeft : clock.whitePeriodsLeft
+        let periodTime = color == .black ? clock.blackPeriodTime : clock.whitePeriodTime
+        let baseSeconds: Double = (rawBaseSeconds <= 0 && (periods ?? 0) > 0) ? Double(periodTime ?? 0) : rawBaseSeconds
         let isClockRunning = store.ogsClient.gamePhase == .play && store.currentTurn == color
         let elapsed = isClockRunning ? max(0, now.timeIntervalSince(clock.lastUpdate)) : 0
         let remaining = max(0, Int((baseSeconds - elapsed).rounded(.down)))
         if isClockRunning && store.ogsClient.localPlayerColor == color {
             SoundManager.shared.playCountdownTickIfNeeded(secondsRemaining: remaining)
         }
-        let periods = color == .black ? clock.blackPeriodsLeft : clock.whitePeriodsLeft
-        let periodTime = color == .black ? clock.blackPeriodTime : clock.whitePeriodTime
 
         let formatted: String
         if remaining >= 3600 {
