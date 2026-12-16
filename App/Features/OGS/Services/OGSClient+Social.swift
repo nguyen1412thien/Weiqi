@@ -5,13 +5,34 @@ extension OGSClient {
 
     func fetchMyGames() async throws -> [OGSGameSummary] {
         await syncCookiesFromWebKit()
+
+        var active: [OGSGameSummary] = []
+        if var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/me/games/"), resolvingAgainstBaseURL: false) {
+            comps.queryItems = [URLQueryItem(name: "ended__isnull", value: "true")]
+            if let url = comps.url {
+                var req = URLRequest(url: url)
+                applyAuthHeaders(to: &req)
+                if let (activeData, resp) = try? await session.data(for: req),
+                   let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) {
+                    active = parseGameListResponse(activeData)
+                }
+            }
+        }
+
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/me/games/"))
         applyAuthHeaders(to: &request)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw OGSError.invalidResponse
         }
-        return parseGameListResponse(data)
+        let recent = parseGameListResponse(data)
+
+        var seen = Set<Int>()
+        var merged: [OGSGameSummary] = []
+        for game in active + recent where seen.insert(game.id).inserted {
+            merged.append(game)
+        }
+        return merged
     }
 
     func queryLiveGames() {
