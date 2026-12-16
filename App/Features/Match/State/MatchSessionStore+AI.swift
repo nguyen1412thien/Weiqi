@@ -106,7 +106,7 @@ extension MatchSessionStore {
         Task {
             do {
                 let engine = try await ensureCoachEngine()
-                let analysis = try await engine.analyzePosition(boardSize: boardSize)
+                let analysis = try await engine.analyzePosition(for: currentTurn, boardSize: boardSize)
                 coachHintPoint = analysis.bestMove
                 let coord = analysis.bestMove?.coordinateLabel(boardSize: boardSize) ?? "Pass"
                 let blackPct = Int((analysis.blackWinrate * 100).rounded())
@@ -139,7 +139,7 @@ extension MatchSessionStore {
         Task {
             do {
                 let engine = try await ensureCoachEngine()
-                let analysis = try await engine.analyzePosition(boardSize: boardSize)
+                let analysis = try await engine.analyzePosition(for: currentTurn, boardSize: boardSize)
                 let blackPct = Int((analysis.blackWinrate * 100).rounded())
                 let whitePct = 100 - blackPct
                 let lead = abs(analysis.blackLead)
