@@ -69,9 +69,13 @@ struct MatchInspectorView: View {
                             Button("Retry", action: store.retryLoadingOGSGame)
                                 .controlSize(.small)
                         } else {
-                            Text(store.ogsClient.connectionState == .connected ? "Loading game…" : "Connecting…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            HStack(spacing: 6) {
+                                Text(store.ogsClient.connectionState == .connected ? "Loading game…" : "Connecting…")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Button("Retry", action: store.retryLoadingOGSGame)
+                                    .controlSize(.mini)
+                            }
                         }
                     } else if let myColor = store.ogsClient.localPlayerColor {
                         Text("You: \(myColor.displayName)")
