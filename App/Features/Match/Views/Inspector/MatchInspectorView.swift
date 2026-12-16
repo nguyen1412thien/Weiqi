@@ -436,17 +436,19 @@ struct MatchInspectorView: View {
 
             if store.configuration.gameMode == .ai || store.configuration.gameMode == .onlineOGS {
                 HStack(spacing: 8) {
-                    Button {
-                        store.coachHint(language: coachLanguage)
-                    } label: {
-                        Label(AppL10n.t("Hint", "Gợi ý", lang: appLanguage), systemImage: "lightbulb")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .glassEffect(.regular.interactive(), in: .capsule)
+                    if !store.isSpectatingOGS {
+                        Button {
+                            store.coachHint(language: coachLanguage)
+                        } label: {
+                            Label(AppL10n.t("Hint", "Gợi ý", lang: appLanguage), systemImage: "lightbulb")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(store.isAIThinking)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(store.isAIThinking)
 
                     Button {
                         store.coachEvaluate(language: coachLanguage)
