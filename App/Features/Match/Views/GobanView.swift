@@ -2,9 +2,11 @@ import SwiftUI
 
 struct GobanView: View {
     @Bindable var store: MatchSessionStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredPoint: BoardPoint?
-    @State private var animatingPoint: BoardPoint?
-    @State private var stoneScale: CGFloat = 1.0
+    @State private var settledPlacementId: UUID?
+
+    private let placementDuration: Duration = .milliseconds(320)
 
     var body: some View {
         GeometryReader { geometry in
@@ -13,6 +15,11 @@ struct GobanView: View {
             let margin = store.showsCoordinates ? max(28, side * 0.068) : max(18, side * 0.045)
             let gridSpan = max(1, side - margin * 2)
             let step = gridSpan / CGFloat(max(1, boardSize - 1))
+            let origin = CGPoint(x: margin, y: margin)
+            let displayedStones = store.displayedStones
+            let markedPoint = store.showsLastMoveMarker ? store.displayedLastMovePoint : nil
+            let placement = store.stonePlacement
+            let activePlacement = reduceMotion || placement?.id == settledPlacementId ? nil : placement
 
             ZStack {
                 boardBackground
@@ -23,57 +30,44 @@ struct GobanView: View {
                     )
                     .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 6)
 
-                Canvas { context, size in
-                    let origin = CGPoint(x: margin, y: margin)
+                TimelineView(.animation(paused: activePlacement == nil)) { _ in
+                    let placementScale = activePlacement.map { placement in
+                        let progress = min(1, placement.startedAt.duration(to: .now) / placementDuration)
+                        let remaining = 1 - progress
+                        return 1 + 0.24 * remaining * remaining * cos(progress * .pi * 1.7)
+                    } ?? 1.0
 
-                    drawGrid(in: &context, origin: origin, gridSpan: gridSpan, step: step, boardSize: boardSize)
-                    drawStarPoints(in: &context, origin: origin, step: step)
+                    Canvas { context, _ in
+                        drawGrid(in: &context, origin: origin, gridSpan: gridSpan, step: step, boardSize: boardSize)
+                        drawStarPoints(in: &context, origin: origin, step: step)
 
-                    if store.showsCoordinates {
-                        drawCoordinates(in: &context, origin: origin, gridSpan: gridSpan, step: step, boardSize: boardSize)
-                    }
+                        if store.showsCoordinates {
+                            drawCoordinates(in: &context, origin: origin, gridSpan: gridSpan, step: step, boardSize: boardSize)
+                        }
 
-                    if let hovered = hoveredPoint, store.stones[hovered] == nil {
-                        drawStone(
-                            in: &context,
-                            at: hovered,
-                            color: store.currentTurn,
-                            origin: origin,
-                            step: step,
-                            opacity: 0.38,
-                            isLastMove: false
-                        )
-                    }
+                        if let hovered = hoveredPoint, displayedStones[hovered] == nil, store.canLocalPlayerMove {
+                            drawStone(
+                                in: &context,
+                                at: hovered,
+                                color: store.currentTurn,
+                                origin: origin,
+                                step: step,
+                                isLastMove: false,
+                                isPreview: true
+                            )
+                        }
 
-                    for (point, color) in store.stones {
-                        if point == animatingPoint { continue }
-                        let isLast = store.showsLastMoveMarker && point == store.lastMovePoint
-                        drawStone(
-                            in: &context,
-                            at: point,
-                            color: color,
-                            origin: origin,
-                            step: step,
-                            opacity: 1.0,
-                            isLastMove: isLast
-                        )
-                    }
-                }
-                .overlay {
-                    if let point = animatingPoint, let color = store.stones[point] {
-                        let diameter = step * 0.92
-                        let center = CGPoint(
-                            x: margin + CGFloat(point.col) * step,
-                            y: margin + CGFloat(point.row) * step
-                        )
-                        AnimatedStoneView(
-                            color: color,
-                            diameter: diameter,
-                            isLastMove: store.showsLastMoveMarker && point == store.lastMovePoint
-                        )
-                        .scaleEffect(stoneScale)
-                        .position(center)
-                        .allowsHitTesting(false)
+                        for (point, color) in displayedStones {
+                            drawStone(
+                                in: &context,
+                                at: point,
+                                color: color,
+                                origin: origin,
+                                step: step,
+                                isLastMove: point == markedPoint,
+                                placementScale: point == activePlacement?.point ? placementScale : 1.0
+                            )
+                        }
                     }
                 }
                 .contentShape(Rectangle())
@@ -99,17 +93,14 @@ struct GobanView: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .padding(20)
-        .onChange(of: store.lastMovePoint) { _, newPoint in
-            guard let newPoint else {
-                animatingPoint = nil
-                stoneScale = 1.0
+        .task(id: store.stonePlacement?.id) {
+            guard let placement = store.stonePlacement else { return }
+            do {
+                try await ContinuousClock().sleep(until: placement.startedAt.advanced(by: placementDuration))
+            } catch {
                 return
             }
-            animatingPoint = newPoint
-            stoneScale = 1.24
-            withAnimation(.spring(response: 0.22, dampingFraction: 0.58)) {
-                stoneScale = 1.0
-            }
+            settledPlacementId = placement.id
         }
         .accessibilityLabel("Go board \(store.configuration.boardSize.label)")
     }
@@ -231,16 +222,17 @@ struct GobanView: View {
         }
     }
 
-    private func drawStone(
+    nonisolated private func drawStone(
         in context: inout GraphicsContext,
         at point: BoardPoint,
         color: StoneColor,
         origin: CGPoint,
         step: CGFloat,
-        opacity: Double,
-        isLastMove: Bool
+        isLastMove: Bool,
+        isPreview: Bool = false,
+        placementScale: CGFloat = 1.0
     ) {
-        let diameter = step * 0.92
+        let diameter = step * 0.92 * placementScale
         let radius = diameter / 2
         let center = CGPoint(
             x: origin.x + CGFloat(point.col) * step,
@@ -250,9 +242,9 @@ struct GobanView: View {
         let path = Path(ellipseIn: rect)
 
         var stoneContext = context
-        stoneContext.opacity = opacity
+        stoneContext.opacity = isPreview ? 0.38 : 1.0
 
-        if opacity > 0.9 {
+        if !isPreview {
             let shadowRect = rect.offsetBy(dx: 0, dy: max(1, diameter * 0.04))
             stoneContext.fill(Path(ellipseIn: shadowRect), with: .color(.black.opacity(0.24)))
         }
@@ -299,44 +291,5 @@ struct GobanView: View {
             let markerColor: Color = color == .black ? .white.opacity(0.88) : .black.opacity(0.75)
             stoneContext.stroke(Path(ellipseIn: markerRect), with: .color(markerColor), lineWidth: max(1.4, diameter * 0.06))
         }
-    }
-}
-
-private struct AnimatedStoneView: View {
-    let color: StoneColor
-    let diameter: CGFloat
-    let isLastMove: Bool
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: color == .black
-                            ? [Color(white: 0.32), Color(white: 0.12), Color(white: 0.04)]
-                            : [Color.white, Color(white: 0.94), Color(white: 0.84)],
-                        center: UnitPoint(x: 0.36, y: 0.36),
-                        startRadius: 0,
-                        endRadius: diameter * 0.72
-                    )
-                )
-                .overlay {
-                    if color == .white {
-                        Circle()
-                            .strokeBorder(Color.black.opacity(0.18), lineWidth: 0.8)
-                    }
-                }
-                .shadow(color: .black.opacity(0.24), radius: 2, x: 0, y: max(1, diameter * 0.04))
-
-            if isLastMove {
-                Circle()
-                    .strokeBorder(
-                        color == .black ? Color.white.opacity(0.88) : Color.black.opacity(0.75),
-                        lineWidth: max(1.4, diameter * 0.06)
-                    )
-                    .frame(width: diameter * 0.44, height: diameter * 0.44)
-            }
-        }
-        .frame(width: diameter, height: diameter)
     }
 }

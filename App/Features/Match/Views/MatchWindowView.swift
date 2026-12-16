@@ -3,6 +3,7 @@ import SwiftUI
 struct MatchWindowView: View {
     @Environment(\.openWindow) private var openWindow
     @State private var store: MatchSessionStore
+    @State private var isShowingOGSConnectSheet = false
 
     init(configuration: MatchConfiguration = MatchConfiguration()) {
         _store = State(initialValue: MatchSessionStore(configuration: configuration))
@@ -22,34 +23,51 @@ struct MatchWindowView: View {
             MatchInspectorView(store: store)
         }
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
+            ToolbarItem(placement: .primaryAction) {
                 Button {
                     openWindow(id: "new-match")
                 } label: {
                     Label("New Match", systemImage: "plus")
                 }
+            }
 
-                Button {
-                    store.undoLastMove()
-                } label: {
-                    Label("Undo", systemImage: "arrow.uturn.backward")
-                }
-                .disabled(!store.canUndo)
+            if store.showsPlayerControls {
+                ToolbarSpacer(.fixed, placement: .primaryAction)
 
-                Button {
-                    store.passTurn()
-                } label: {
-                    Text("Pass")
-                        .padding(.horizontal, 6)
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        store.undoLastMove()
+                    } label: {
+                        Label("Undo", systemImage: "arrow.uturn.backward")
+                    }
+                    .disabled(!store.canUndo)
+
+                    Button {
+                        store.isShowingResignConfirmation = true
+                    } label: {
+                        Label("Resign", systemImage: "flag")
+                    }
+                    .help("Resign Match")
                 }
 
-                Button {
-                    store.isShowingScorePlaceholderAlert = true
-                } label: {
-                    Text("Score")
-                        .padding(.horizontal, 6)
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        store.passTurn()
+                    } label: {
+                        Text("Pass")
+                            .padding(.horizontal, 6)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
+
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        store.isShowingScorePlaceholderAlert = true
+                    } label: {
+                        Text("Score")
+                            .padding(.horizontal, 6)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
 
             ToolbarItem(placement: .primaryAction) {
@@ -59,6 +77,9 @@ struct MatchWindowView: View {
                     Label("Inspector", systemImage: "sidebar.right")
                 }
             }
+        }
+        .sheet(isPresented: $isShowingOGSConnectSheet) {
+            OGSConnectSheet(client: store.ogsClient, configuration: store.configuration)
         }
         .alert("Score", isPresented: $store.isShowingScorePlaceholderAlert) {
             Button("Close", role: .cancel) {}
@@ -72,5 +93,18 @@ struct MatchWindowView: View {
             Button("Cancel", role: .cancel) {}
         }
         .focusedSceneValue(\.matchSession, store)
+        .task(id: store.configuration.ogsGameId) {
+            store.connectToOGSIfNeeded()
+        }
+        .onChange(of: store.ogsClient.activeGameId) { _, newGameId in
+            if store.configuration.gameMode == .onlineOGS, let newGameId, newGameId != store.configuration.ogsGameId {
+                store.switchToOGSGame(newGameId)
+            }
+        }
+        .onDisappear {
+            if store.configuration.gameMode == .onlineOGS {
+                openWindow(id: "ogs-lobby")
+            }
+        }
     }
 }

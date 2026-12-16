@@ -12,41 +12,9 @@ struct NewMatchSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("New Match")
                     .font(.title3.weight(.semibold))
-                Text("Choose board size and ruleset for the game.")
+                Text("Choose game mode and board settings.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Board Size")
-                    .font(.subheadline.weight(.medium))
-
-                HStack(spacing: 10) {
-                    ForEach(BoardSize.allCases) { size in
-                        Button {
-                            draftConfig.boardSize = size
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(size.label)
-                                    .font(.headline)
-                                Text(size.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(draftConfig.boardSize == size ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(draftConfig.boardSize == size ? Color.accentColor : Color.clear, lineWidth: 1.5)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -83,45 +51,88 @@ struct NewMatchSheet: View {
                 }
             }
 
-            VStack(spacing: 0) {
-                HStack {
-                    Text("Ruleset")
-                    Spacer()
-                    Picker("Ruleset", selection: $draftConfig.ruleset) {
-                        ForEach(Ruleset.allCases) { ruleset in
-                            Text(ruleset.rawValue).tag(ruleset)
+            if draftConfig.gameMode != .onlineOGS {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Board Size")
+                        .font(.subheadline.weight(.medium))
+
+                    HStack(spacing: 10) {
+                        ForEach(BoardSize.allCases) { size in
+                            Button {
+                                draftConfig.boardSize = size
+                            } label: {
+                                VStack(spacing: 4) {
+                                    Text(size.label)
+                                        .font(.headline)
+                                    Text(size.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(draftConfig.boardSize == size ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(draftConfig.boardSize == size ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    .labelsHidden()
-                    .fixedSize()
-                    .onChange(of: draftConfig.ruleset) { _, newValue in
-                        draftConfig.komi = newValue.defaultKomi
-                    }
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
 
-                Divider()
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Ruleset")
+                        Spacer()
+                        Picker("Ruleset", selection: $draftConfig.ruleset) {
+                            ForEach(Ruleset.allCases) { ruleset in
+                                Text(ruleset.rawValue).tag(ruleset)
+                            }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .onChange(of: draftConfig.ruleset) { _, newValue in
+                            draftConfig.komi = newValue.defaultKomi
+                        }
+                    }
                     .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
 
-                HStack {
-                    Text("Komi")
-                    Spacer()
-                    Picker("Komi", selection: $draftConfig.komi) {
-                        ForEach(komiOptions, id: \.self) { value in
-                            Text(value.formatted(.number.precision(.fractionLength(1)))).tag(value)
+                    Divider()
+                        .padding(.horizontal, 14)
+
+                    HStack {
+                        Text("Komi")
+                        Spacer()
+                        Picker("Komi", selection: $draftConfig.komi) {
+                            ForEach(komiOptions, id: \.self) { value in
+                                Text(value.formatted(.number.precision(.fractionLength(1)))).tag(value)
+                            }
                         }
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .labelsHidden()
-                    .fixedSize()
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.primary.opacity(0.05))
+                )
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "globe")
+                        .foregroundStyle(.secondary)
+                    Text("Board size and rules are configured in the OGS Lobby.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
             }
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color.primary.opacity(0.05))
-            )
 
             HStack {
                 Spacer()
@@ -130,8 +141,13 @@ struct NewMatchSheet: View {
                 }
                 .keyboardShortcut(.cancelAction)
 
-                Button("Start Match") {
-                    openWindow(id: "match", value: draftConfig)
+                Button(draftConfig.gameMode == .onlineOGS ? "Open OGS Lobby" : "Start Match") {
+                    if draftConfig.gameMode == .onlineOGS {
+                        OGSClient.shared.pendingConfiguration = draftConfig
+                        openWindow(id: "ogs-lobby")
+                    } else {
+                        openWindow(id: "match", value: draftConfig)
+                    }
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)

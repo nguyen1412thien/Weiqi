@@ -43,13 +43,163 @@ struct MatchInspectorView: View {
             .padding(3)
             .background(Color.primary.opacity(0.06), in: .capsule)
 
-            if let statusMessage = store.statusMessage {
+            if store.configuration.gameMode == .onlineOGS {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(store.ogsClient.connectionState == .connected ? Color.green : Color.orange)
+                        .frame(width: 7, height: 7)
+                    if let gameId = store.configuration.ogsGameId {
+                        Text("OGS #\(gameId)")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                    }
+                    Spacer()
+                    if !store.hasLoadedOGSGame {
+                        if store.ogsClient.gameError != nil {
+                            Button("Retry", action: store.retryLoadingOGSGame)
+                                .controlSize(.small)
+                        } else {
+                            Text(store.ogsClient.connectionState == .connected ? "Loading game…" : "Connecting…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    } else if let myColor = store.ogsClient.localPlayerColor {
+                        Text("You: \(myColor.displayName)")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    } else if store.isSpectatingOGS {
+                        Text("Spectating")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Viewing game")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+
+            let onlineError = store.configuration.gameMode == .onlineOGS ? store.ogsClient.gameError : nil
+            if let statusMessage = onlineError ?? store.statusMessage {
                 Text(statusMessage)
                     .font(.callout)
                     .foregroundStyle(.primary)
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if store.configuration.gameMode == .onlineOGS,
+               let myColor = store.ogsClient.localPlayerColor,
+               let undoMove = store.ogsClient.pendingUndoMoveNumber {
+                let isMyOwnRequest = undoMove == store.ogsClient.localRequestedUndoMoveNumber
+                    || (undoMove > 0 && undoMove <= store.moves.count && store.moves[undoMove - 1].color == myColor)
+                HStack {
+                    if isMyOwnRequest {
+                        Text("Undo requested (move \(undoMove)) — waiting for opponent…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Opponent requested undo (move \(undoMove))")
+                            .font(.caption)
+                        Spacer()
+                        Button("Accept") {
+                            store.acceptOGSUndo()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if store.isMatchFinished {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if store.configuration.gameMode == .onlineOGS, let winner = store.ogsClient.gameWinner {
+                            Text("\(playerName(for: winner)) wins")
+                                .font(.caption.weight(.semibold))
+                            Text("\(playerName(for: winner.opposite)) loses")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            if let outcome = store.ogsClient.gameOutcome {
+                                Text(outcome)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text(store.ogsClient.gameIsDraw ? "Draw" : store.ogsClient.gameOutcome ?? "Match Finished")
+                                .font(.caption.weight(.semibold))
+                        }
+                        if store.showsPlayerControls && store.ogsClient.rematchSent {
+                            Text("Rematch sent — waiting…")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if store.showsPlayerControls && !store.ogsClient.rematchSent {
+                        Button("Rematch") {
+                            store.requestRematch()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(10)
+                .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if store.configuration.gameMode == .onlineOGS,
+               store.showsPlayerControls,
+               let invitation = store.ogsClient.incomingChallenge {
+                let isRematch = store.isMatchFinished
+                    && invitation.rematchGameId != nil
+                    && invitation.rematchGameId == store.configuration.ogsGameId
+                HStack(spacing: 8) {
+                    Text(isRematch
+                         ? "\(invitation.challengerName) invited you to a Rematch"
+                         : "\(invitation.challengerName) challenged you")
+                        .font(.caption)
+                    Spacer()
+                    Button("Decline") {
+                        Task {
+                            await store.ogsClient.declineIncomingChallenge()
+                        }
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+
+                    Button("Accept") {
+                        store.acceptIncomingOGSChallenge()
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.borderedProminent)
+                }
+                .disabled(store.ogsClient.isRespondingToChallenge)
+                .padding(10)
+                .background(Color.blue.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            if store.configuration.gameMode == .onlineOGS, store.ogsClient.gamePhase == .stoneRemoval {
+                HStack {
+                    Text("Scoring phase")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    if store.showsPlayerControls {
+                        Button("Accept Score") {
+                            store.acceptOGSScore()
+                        }
+                        .controlSize(.small)
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+                .padding(10)
+                .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
             if store.selectedInspectorTab == .match {
@@ -63,27 +213,38 @@ struct MatchInspectorView: View {
         .inspectorColumnWidth(min: 260, ideal: 290, max: 340)
     }
 
+    private func playerName(for color: StoneColor) -> String {
+        guard store.configuration.gameMode == .onlineOGS else { return color.displayName }
+        let name = color == .black ? store.ogsClient.blackPlayerName : store.ogsClient.whitePlayerName
+        return name ?? color.displayName
+    }
+
     @ViewBuilder
     private var matchTabContent: some View {
-
             VStack(alignment: .leading, spacing: 8) {
                 Text("TURN & CAPTURES")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                PlayerCardView(
-                    color: .black,
-                    subtitle: "Plays first",
-                    captures: store.blackCaptures,
-                    isActive: store.currentTurn == .black
-                )
+                TimelineView(.periodic(from: .now, by: 1.0)) { context in
+                    VStack(spacing: 8) {
+                        PlayerCardView(
+                            color: .black,
+                            name: playerName(for: .black),
+                            subtitle: clockSubtitle(for: .black, now: context.date, defaultText: "Plays first"),
+                            captures: store.blackCaptures,
+                            isActive: !store.isMatchFinished && store.currentTurn == .black
+                        )
 
-                PlayerCardView(
-                    color: .white,
-                    subtitle: "Komi +\(formattedKomi)",
-                    captures: store.whiteCaptures,
-                    isActive: store.currentTurn == .white
-                )
+                        PlayerCardView(
+                            color: .white,
+                            name: playerName(for: .white),
+                            subtitle: clockSubtitle(for: .white, now: context.date, defaultText: "Komi +\(formattedKomi)"),
+                            captures: store.whiteCaptures,
+                            isActive: !store.isMatchFinished && store.currentTurn == .white
+                        )
+                    }
+                }
             }
 
             Divider()
@@ -116,10 +277,16 @@ struct MatchInspectorView: View {
                                             .foregroundStyle(.secondary)
                                             .frame(width: 24, alignment: .leading)
 
-                                        moveCell(move: pair.black, isLatest: pair.black.id == store.moves.last?.id)
+                                        moveCell(
+                                            move: pair.black,
+                                            isSelected: store.effectiveViewingMoveNumber == pair.black.number
+                                        )
 
                                         if let white = pair.white {
-                                            moveCell(move: white, isLatest: white.id == store.moves.last?.id)
+                                            moveCell(
+                                                move: white,
+                                                isSelected: store.effectiveViewingMoveNumber == white.number
+                                            )
                                         } else {
                                             Text("—")
                                                 .font(.callout.monospaced())
@@ -142,6 +309,10 @@ struct MatchInspectorView: View {
                             }
                         }
                     }
+
+                    replayBar
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 4)
                 }
             }
     }
@@ -153,35 +324,45 @@ struct MatchInspectorView: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach(store.chatMessages) { message in
-                            let isBlack = message.sender == .black
+                            let isOutgoing: Bool = {
+                                if store.configuration.gameMode == .onlineOGS, let myName = store.ogsClient.currentUser?.username {
+                                    return message.senderName == myName
+                                }
+                                return message.sender == .black
+                            }()
                             HStack {
-                                if isBlack { Spacer(minLength: 36) }
+                                if isOutgoing { Spacer(minLength: 36) }
 
-                                VStack(alignment: isBlack ? .trailing : .leading, spacing: 2) {
+                                VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 2) {
+                                    Text(message.senderName ?? message.sender.displayName)
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .padding(.horizontal, 6)
+
                                     Text(message.text)
                                         .font(.callout)
-                                        .foregroundStyle(isBlack ? .white : .primary)
+                                        .foregroundStyle(isOutgoing ? .white : .primary)
                                         .textSelection(.enabled)
                                         .padding(.horizontal, 12)
                                         .padding(.vertical, 8)
                                         .background(
                                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                .fill(isBlack ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.1)))
+                                                .fill(isOutgoing ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.primary.opacity(0.1)))
                                         )
 
-                                    Text("\(message.sender.displayName) · \(message.timestamp.formatted(date: .omitted, time: .shortened))")
+                                    Text(message.timestamp.formatted(date: .omitted, time: .shortened))
                                         .font(.caption2)
                                         .foregroundStyle(.tertiary)
-                                        .padding(.horizontal, 4)
+                                        .padding(.horizontal, 6)
                                 }
 
-                                if !isBlack { Spacer(minLength: 36) }
+                                if !isOutgoing { Spacer(minLength: 36) }
                             }
                             .id(message.id)
                             .transition(
                                 .asymmetric(
                                     insertion: .move(edge: .bottom)
-                                        .combined(with: .scale(scale: 0.8, anchor: isBlack ? .bottomTrailing : .bottomLeading))
+                                        .combined(with: .scale(scale: 0.8, anchor: isOutgoing ? .bottomTrailing : .bottomLeading))
                                         .combined(with: .opacity),
                                     removal: .opacity
                                 )
@@ -237,6 +418,52 @@ struct MatchInspectorView: View {
         }
     }
 
+    @ViewBuilder
+    private var replayBar: some View {
+        let current = store.effectiveViewingMoveNumber
+        let total = store.moves.count
+
+        HStack(spacing: 10) {
+            Button {
+                store.jumpToStart()
+            } label: {
+                Image(systemName: "backward.end.fill")
+            }
+            .disabled(current == 0)
+
+            Button {
+                store.stepReplayBackward()
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .disabled(current == 0)
+
+            Text("Move \(current) / \(total)")
+                .font(.caption.weight(.medium).monospacedDigit())
+                .foregroundStyle(store.isReviewingHistory ? Color.accentColor : .secondary)
+                .frame(minWidth: 74)
+
+            Button {
+                store.stepReplayForward()
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(current >= total)
+
+            Button {
+                store.jumpToLatest()
+            } label: {
+                Image(systemName: "forward.end.fill")
+            }
+            .disabled(current >= total)
+        }
+        .buttonStyle(.plain)
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .glassEffect(.regular, in: .capsule)
+    }
+
     private func submitChat() {
         withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
             store.sendChatMessage(draftMessage)
@@ -246,6 +473,37 @@ struct MatchInspectorView: View {
 
     private var formattedKomi: String {
         store.configuration.komi.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    private func clockSubtitle(for color: StoneColor, now: Date, defaultText: String) -> String {
+        guard store.configuration.gameMode == .onlineOGS, let clock = store.ogsClient.clockState else {
+            return defaultText
+        }
+        let baseSeconds = color == .black ? clock.blackTimeLeft : clock.whiteTimeLeft
+        let isClockRunning = store.ogsClient.gamePhase == .play && store.currentTurn == color
+        let elapsed = isClockRunning ? max(0, now.timeIntervalSince(clock.lastUpdate)) : 0
+        let remaining = max(0, Int((baseSeconds - elapsed).rounded(.down)))
+        if isClockRunning && store.ogsClient.localPlayerColor == color {
+            SoundManager.shared.playCountdownTickIfNeeded(secondsRemaining: remaining)
+        }
+        let periods = color == .black ? clock.blackPeriodsLeft : clock.whitePeriodsLeft
+        let periodTime = color == .black ? clock.blackPeriodTime : clock.whitePeriodTime
+
+        let formatted: String
+        if remaining >= 3600 {
+            let hours = remaining / 3600
+            let mins = (remaining % 3600) / 60
+            formatted = String(format: "%dh %02dm", hours, mins)
+        } else {
+            let mins = remaining / 60
+            let secs = remaining % 60
+            formatted = String(format: "%d:%02d", mins, secs)
+        }
+
+        if let periods, periods > 0, let periodTime {
+            return "\(formatted) · \(periods)×\(periodTime)s"
+        }
+        return formatted
     }
 
     private struct MovePair: Identifiable {
@@ -268,95 +526,33 @@ struct MatchInspectorView: View {
     }
 
     @ViewBuilder
-    private func moveCell(move: MoveRecord, isLatest: Bool) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(move.color == .black ? Color.black : Color.white)
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.black.opacity(0.25), lineWidth: 0.75)
-                )
-                .frame(width: 9, height: 9)
-
-            Text(move.notation(boardSize: store.configuration.boardSize.rawValue))
-                .font(.callout.monospaced())
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isLatest ? Color.primary.opacity(0.08) : Color.clear)
-        )
-    }
-}
-
-private struct PlayerCardView: View {
-    let color: StoneColor
-    let subtitle: String
-    let captures: Int
-    let isActive: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: color == .black
-                            ? [Color(white: 0.34), Color(white: 0.08)]
-                            : [Color.white, Color(white: 0.85)],
-                        center: .topLeading,
-                        startRadius: 1,
-                        endRadius: 20
+    private func moveCell(move: MoveRecord, isSelected: Bool) -> some View {
+        Button {
+            store.viewMove(at: move.number)
+        } label: {
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(move.color == .black ? Color.black : Color.white)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(Color.black.opacity(0.25), lineWidth: 0.75)
                     )
-                )
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.black.opacity(color == .white ? 0.2 : 0.4), lineWidth: 0.8)
-                )
-                .shadow(color: .black.opacity(0.2), radius: 2, x: 0, y: 1)
-                .frame(width: 24, height: 24)
+                    .frame(width: 9, height: 9)
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(color.displayName)
-                        .font(.subheadline.weight(.semibold))
-                    if isActive {
-                        Text("Turn")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1.5)
-                            .background(.quaternary, in: Capsule())
-                    }
-                }
-                Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                Text(move.notation(boardSize: store.configuration.boardSize.rawValue))
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
             }
-
-            Spacer()
-
-            VStack(alignment: .trailing, spacing: 0) {
-                Text("\(captures)")
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                Text("captures")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isActive ? Color.primary.opacity(0.08) : Color.primary.opacity(0.035))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(isActive ? Color.primary.opacity(0.18) : Color.clear, lineWidth: 1)
-        )
-        .opacity(isActive ? 1.0 : 0.82)
+        .buttonStyle(.plain)
     }
 }

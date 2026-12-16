@@ -14,6 +14,7 @@ extension FocusedValues {
 struct WeiqiCommands: Commands {
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.matchSession) private var session
+    private var showsPlayerControls: Bool { session?.showsPlayerControls ?? false }
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {}
@@ -23,7 +24,7 @@ struct WeiqiCommands: Commands {
                 session?.undoLastMove()
             }
             .keyboardShortcut("z", modifiers: .command)
-            .disabled(!(session?.canUndo ?? false))
+            .disabled(!showsPlayerControls || !(session?.canUndo ?? false))
         }
 
         CommandMenu("Game") {
@@ -46,12 +47,12 @@ struct WeiqiCommands: Commands {
                 session?.isShowingScorePlaceholderAlert = true
             }
             .keyboardShortcut("e", modifiers: .command)
-            .disabled(session == nil)
+            .disabled(!showsPlayerControls)
 
             Button("Resign") {
                 session?.isShowingResignConfirmation = true
             }
-            .disabled(session == nil)
+            .disabled(!showsPlayerControls)
         }
 
         CommandMenu("Moves") {
@@ -59,7 +60,7 @@ struct WeiqiCommands: Commands {
                 session?.passTurn()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(session == nil)
+            .disabled(!showsPlayerControls)
 
             Divider()
 

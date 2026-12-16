@@ -159,10 +159,12 @@ enum GameMode: String, CaseIterable, Identifiable, Codable, Hashable, Sendable {
 }
 
 struct MatchConfiguration: Equatable, Hashable, Codable, Sendable {
+    var id: UUID = UUID()
     var boardSize: BoardSize = .nine
     var ruleset: Ruleset = .japanese
     var komi: Double = 6.5
     var gameMode: GameMode = .localTwoPlayer
+    var ogsGameId: Int? = nil
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
@@ -175,12 +177,14 @@ enum InspectorTab: String, CaseIterable, Identifiable, Sendable {
 struct ChatMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     let sender: StoneColor
+    let senderName: String?
     let text: String
     let timestamp: Date
 
-    init(id: UUID = UUID(), sender: StoneColor, text: String, timestamp: Date = Date()) {
+    init(id: UUID = UUID(), sender: StoneColor, senderName: String? = nil, text: String, timestamp: Date = Date()) {
         self.id = id
         self.sender = sender
+        self.senderName = senderName
         self.text = text
         self.timestamp = timestamp
     }
