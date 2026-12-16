@@ -779,9 +779,21 @@ struct OGSConnectSheet: View {
                         ForEach(displayedGames) { game in
                             HStack(spacing: 8) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(game.blackUsername) vs \(game.whiteUsername)")
-                                        .font(.callout.weight(.semibold))
-                                    Text("\(game.boardLabel)\(game.outcome != nil ? " · \(game.outcome!)" : "")")
+                                    let outcomeText = game.outcome?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                                    let isLive = outcomeText.isEmpty
+                                    HStack(spacing: 6) {
+                                        Text("\(game.blackUsername) vs \(game.whiteUsername)")
+                                            .font(.callout.weight(.semibold))
+                                        if isLive {
+                                            Text("Live")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(.green)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.green.opacity(0.14), in: Capsule())
+                                        }
+                                    }
+                                    Text(isLive ? game.boardLabel : "\(game.boardLabel) · \(outcomeText)")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
