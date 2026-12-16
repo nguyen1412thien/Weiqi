@@ -3,7 +3,8 @@ import SwiftUI
 struct MatchInspectorView: View {
     @Bindable var store: MatchSessionStore
     @State private var draftMessage: String = ""
-    @State private var coachLanguage: LearnLanguage = .en
+    @AppStorage("weiqi.app.language") private var appLanguage: String = "en"
+    private var coachLanguage: LearnLanguage { appLanguage == "vi" ? .vi : .en }
     @Namespace private var tabNamespace
 
     var body: some View {

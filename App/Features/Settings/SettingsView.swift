@@ -2,9 +2,17 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable private var soundManager = SoundManager.shared
+    @AppStorage("weiqi.app.language") private var appLanguage: String = "en"
 
     var body: some View {
         Form {
+            Section("General") {
+                Picker("App Language", selection: $appLanguage) {
+                    Text("English").tag("en")
+                    Text("Tiếng Việt").tag("vi")
+                }
+            }
+
             Section("Sound") {
                 Toggle("Enable Sound Effects", isOn: Binding(
                     get: { !soundManager.isMuted },
