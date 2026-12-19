@@ -40,10 +40,10 @@ enum LearnL10n {
         case 1: return "7 bài · Luật chơi cốt lõi"
         case 2: return "18 bài · Khí, bắt quân & sống chết"
         case 3: return "29 bài · Chinh, Geta & Thủ cân"
-        case 4: return "37 bài · Sống chết cơ bản"
-        case 5: return "49 bài · Hình mắt sống chết"
-        case 6: return "74 bài · Đọc cờ chiến thuật"
-        case 7: return "34 bài · Tốt nghiệp khoá học"
+        case 4: return "12 bài · OGS Tsumego"
+        case 5: return "12 bài · OGS Tsumego"
+        case 6: return "12 bài · OGS Tsumego"
+        case 7: return "11 bài · OGS Tsumego"
         default: return fallback
         }
     }
@@ -278,7 +278,11 @@ enum LearnL10n {
         "Well done! White is left with only one eye.":
             "Làm tốt lắm! Trắng chỉ còn lại một mắt.",
         "Atari! White's stones are captured.":
-            "Atari! Các quân Trắng đã bị bắt."
+            "Atari! Các quân Trắng đã bị bắt.",
+        "Solved! Great tactical reading.":
+            "Giải chính xác! Khả năng đọc cờ rất tốt.",
+        "Good move! Keep reading the sequence.":
+            "Nước đi hay! Hãy tiếp tục đọc chuỗi nước tiếp theo."
     ]
 
     // MARK: - Lesson Content
@@ -296,11 +300,22 @@ enum LearnL10n {
 
     static func lessonIntro(_ lesson: LearnLesson, lang: LearnLanguage) -> String {
         guard lang == .vi else { return lesson.introText }
+        if lesson.introText.hasPrefix("Official OGS puzzle (") {
+            return lesson.introText
+                .replacingOccurrences(of: "Official OGS puzzle (", with: "Bài tập OGS chính thức (")
+                .replacingOccurrences(of: "). Read the board carefully and find the best move.", with: "). Hãy đọc kỹ bàn cờ và tìm nước đi tốt nhất.")
+        }
         return viLessonIntros[lesson.id] ?? viTemplateIntros[lesson.introText] ?? lesson.introText
     }
 
     static func lessonGoal(_ lesson: LearnLesson, lang: LearnLanguage) -> String {
         guard lang == .vi else { return lesson.goalText }
+        if lesson.goalText == "Black to play and solve the puzzle." {
+            return "Đen đi trước và giải thế cờ."
+        }
+        if lesson.goalText == "White to play and solve the puzzle." {
+            return "Trắng đi trước và giải thế cờ."
+        }
         return viLessonGoals[lesson.id] ?? viTemplateGoals[lesson.goalText] ?? lesson.goalText
     }
 
